@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kebijakan Privasi · Easy Presensi</title>
+    <link rel="icon" type="image/png" href="/ikon/favicon.png" />
+    <style>
+      :root { color-scheme: light; --hijau: #1b7f5a; --teks: #1c1917; --redup: #57534e; }
+      * { box-sizing: border-box; }
+      body { margin: 0; font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--teks); background: #fafaf9; }
+      main { max-width: 760px; margin: 0 auto; padding: 40px 20px 64px; }
+      header { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; }
+      header img { width: 52px; height: 52px; border-radius: 14px; }
+      h1 { font-size: 28px; line-height: 1.2; margin: 0; letter-spacing: -0.01em; }
+      h2 { font-size: 19px; margin: 36px 0 8px; color: var(--hijau); }
+      p, li { color: var(--teks); }
+      .meta { color: var(--redup); font-size: 14px; margin: 0 0 24px; }
+      .ringkas { background: #edf8f3; border: 1px solid #d3efe2; border-radius: 16px; padding: 16px 20px; }
+      .ringkas ul { margin: 6px 0 0; padding-left: 20px; }
+      table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 15px; }
+      th, td { text-align: left; vertical-align: top; padding: 10px 8px; border-bottom: 1px solid #e7e5e4; }
+      th { color: var(--redup); font-weight: 600; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; }
+      a { color: var(--hijau); }
+      footer { margin-top: 48px; color: var(--redup); font-size: 14px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="/ikon/192.png" alt="" />
+        <h1>Kebijakan Privasi Easy Presensi</h1>
+      </header>
+      <p class="meta">Berlaku untuk aplikasi Android <em>Easy Presensi</em> (id.pengajian.absensi_pengajian) dan versi webnya. Terakhir diperbarui: 22 Desember 2026.</p>
+
+      <div class="ringkas">
+        <strong>Ringkasnya</strong>
+        <ul>
+          <li>Aplikasi gratis buatan pengembang perorangan, dipakai pengurus untuk mencatat kehadiran jamaah pengajian dengan scan wajah atau secara manual.</li>
+          <li><strong>Foto wajah tidak disimpan.</strong> Yang disimpan hanya sidik wajah berupa 192 angka yang tidak bisa diubah kembali menjadi foto.</li>
+          <li>Wajah seseorang hanya didaftarkan setelah <strong>yang bersangkutan setuju</strong>, dan bisa dihapus kapan saja.</li>
+          <li>Data tidak dijual, tidak dipakai untuk iklan, dan tidak dibagikan ke pihak lain di luar yang tertulis di bawah.</li>
+        </ul>
+      </div>
+
+      <h2>1. Siapa pengelola data</h2>
+      <p>Easy Presensi dibuat dan dikelola oleh <strong>pengembang perorangan</strong> secara sukarela untuk membantu administrasi kehadiran pengajian tanpa kertas. Aplikasi ini gratis, tidak berjualan, dan tidak memiliki tujuan komersial.</p>
+      <p>Data dicatat oleh pengurus pengajian yang memakai aplikasi, dan disimpan di server yang dikelola pengembang. Pertanyaan, permintaan akses, atau penghapusan data dapat dikirim ke <a href="mailto:projectcsd07@gmail.com">projectcsd07@gmail.com</a>.</p>
+
+      <h2>2. Siapa yang memakai aplikasi</h2>
+      <p>Aplikasi hanya bisa dipakai oleh <strong>pengurus</strong> yang akunnya dibuat oleh pengelola. Tidak ada pendaftaran akun umum. Jamaah tidak perlu memasang atau memakai aplikasi ini; jamaah hanya berdiri di depan kamera perangkat pengurus saat absen.</p>
+
+      <h2>3. Data yang dikumpulkan</h2>
+      <table>
+        <thead><tr><th>Data</th><th>Milik</th><th>Untuk apa</th></tr></thead>
+        <tbody>
+          <tr><td>Nama, nama panggilan, kelompok, jenjang, ID sensus</td><td>Jamaah</td><td>Daftar hadir dan rekap kehadiran</td></tr>
+          <tr><td>Sidik wajah (192 angka, bukan foto) dan status persetujuan</td><td>Jamaah yang setuju</td><td>Mengenali jamaah saat absen dengan scan wajah</td></tr>
+          <tr><td>Kehadiran: tanggal, jam masuk, cara absen (wajah/manual), skor kemiripan</td><td>Jamaah</td><td>Daftar hadir, laporan, dan rekap</td></tr>
+          <tr><td>Email dan password akun pengurus</td><td>Pengurus</td><td>Masuk ke aplikasi (password dikelola Supabase Auth, tidak disimpan aplikasi)</td></tr>
+          <tr><td>ID perangkat acak, jenis perangkat, versi aplikasi, waktu sesi dibuka/ditutup</td><td>Perangkat pengurus</td><td>Sinkron antar perangkat dan memberi tahu kalau aplikasi perlu diperbarui</td></tr>
+        </tbody>
+      </table>
+      <p><strong>Kamera</strong> dipakai hanya saat mendaftarkan wajah dan saat mode scan. Gambar kamera diproses langsung di perangkat dan tidak disimpan atau dikirim. Aplikasi <strong>tidak</strong> memakai mikrofon, lokasi, kontak, atau iklan, dan tidak memakai pelacak analitik pihak ketiga.</p>
+
+      <h2>4. Persetujuan dan data biometrik</h2>
+      <p>Sidik wajah termasuk data pribadi yang bersifat spesifik menurut UU No. 27 Tahun 2022 tentang Pelindungan Data Pribadi. Karena itu:</p>
+      <ul>
+        <li>Wajah hanya didaftarkan setelah pengurus mencatat bahwa jamaah tersebut <strong>setuju</strong>. Jamaah yang tidak setuju tetap bisa diabsen manual.</li>
+        <li>Persetujuan bisa <strong>dicabut kapan saja</strong>. Saat dicabut, seluruh sidik wajah jamaah tersebut dihapus dari perangkat dan server, sedangkan data kehadirannya tetap ada.</li>
+      </ul>
+
+      <h2>5. Tempat penyimpanan dan pihak lain</h2>
+      <ul>
+        <li><strong>Di perangkat pengurus</strong>: database lokal, supaya absen tetap jalan tanpa internet.</li>
+        <li><strong>Supabase</strong> (penyedia database): pusat sinkron antar perangkat. Akses dibatasi Row Level Security sehingga hanya akun pengurus yang terdaftar sebagai admin yang bisa membaca atau menulis.</li>
+        <li><strong>Vercel</strong>: hanya menyajikan file aplikasi web; tidak menyimpan data jamaah.</li>
+        <li><strong>EasySabil</strong>: kalau pengurus memakai fitur "Kirim ke EasySabil", data kehadiran (jamaah mana yang hadir pada tanggal berapa) dikirim ke sistem absensi EasySabil milik penyelenggara. Sidik wajah tidak pernah dikirim ke EasySabil.</li>
+      </ul>
+      <p>Semua pengiriman data memakai koneksi terenkripsi (HTTPS). Data tidak dijual atau dibagikan untuk tujuan lain.</p>
+
+      <h2>6. Berapa lama data disimpan</h2>
+      <p>Data jamaah dan kehadiran disimpan selama dibutuhkan untuk administrasi pengajian. Sidik wajah disimpan sampai persetujuan dicabut, jamaah dihapus, atau atas permintaan. Data yang dihapus ditandai terhapus lalu ikut terhapus di perangkat lain pada sinkron berikutnya.</p>
+
+      <h2>7. Hak Anda</h2>
+      <p>Jamaah atau pengurus dapat meminta untuk melihat, memperbaiki, atau menghapus datanya, termasuk mencabut persetujuan wajah, dengan menghubungi pengurus atau <a href="mailto:projectcsd07@gmail.com">projectcsd07@gmail.com</a>.</p>
+
+      <h2>8. Anak-anak</h2>
+      <p>Aplikasi ditujukan untuk pengurus dewasa. Data jamaah di bawah umur hanya dicatat dengan persetujuan orang tua atau wali, dan wajahnya tidak didaftarkan tanpa persetujuan tersebut.</p>
+
+      <h2>9. Perubahan kebijakan</h2>
+      <p>Kalau kebijakan ini berubah, tanggal di bagian atas akan diperbarui. Perubahan penting diumumkan kepada pengurus.</p>
+
+      <footer>© 2026 Easy Presensi · <a href="/">Buka aplikasi web</a></footer>
+    </main>
+  </body>
+</html>

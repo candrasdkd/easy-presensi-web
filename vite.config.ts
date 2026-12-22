@@ -41,6 +41,7 @@ export default defineConfig(({ command }) => ({
         globPatterns: ['**/*.{js,css,html,png,svg}'],
         globIgnores: ['litert/**', 'mediapipe/**', 'models/**'],
         navigateFallback: '/index.html',
+        navigateFallbackDenylist: [/^\/privasi/],
         runtimeCaching: [
           {
             urlPattern: ({ url, sameOrigin }) => sameOrigin && /^\/(litert|mediapipe|models)\//.test(url.pathname),
