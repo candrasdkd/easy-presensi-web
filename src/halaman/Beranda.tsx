@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import toast from 'react-hot-toast';
-import { ChevronRight, CircleAlert, CircleCheck, CloudOff, Download, LoaderCircle, LogOut, RefreshCw, ScanFace, SlidersHorizontal, UserCheck, WifiOff } from 'lucide-react';
+import { ChevronRight, CircleAlert, CircleCheck, CloudOff, Download, RotateCw, LoaderCircle, LogOut, RefreshCw, ScanFace, SlidersHorizontal, UserCheck, WifiOff } from 'lucide-react';
 import type { Halaman } from '../App';
 import { supabase } from '../lib/supabase';
 import { db, formatJam, formatTanggal, formatTanggalPanjang, namaTampil } from '../lib/data/db';
 import { bukaSesi, jumlahBelumTerkirim, sesiTerbuka, tutupSesi } from '../lib/data/sesi';
 import { pengaturan, sinkronkan } from '../lib/data/layanan';
 import { VERSI_MODEL } from '../lib/wajah/embedder';
+import { VERSI, adaBaru, muatUlangKeVersiBaru, useInfoVersi, wajibUpdate } from '../lib/versi';
 import { amankanMesin, cekKesiapan, siapkanOffline, type Kesiapan } from '../lib/offline';
 import { Avatar, Cincin, Logo } from '../komponen/ui';
 
@@ -46,6 +47,7 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
   }, []);
   const [kabar, setKabar] = useState<string | null>(null);
   const [wajibKedip, setWajibKedip] = useState(pengaturan.wajibKedip);
+  const infoVersi = useInfoVersi();
   const [kesiapan, setKesiapan] = useState<Kesiapan | null>(null);
   const [menyiapkan, setMenyiapkan] = useState<string | null>(null);
   const cek = () => cekKesiapan().then(setKesiapan);
@@ -85,6 +87,10 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
   }
 
   async function mulai() {
+    if (wajibUpdate(infoVersi)) {
+      toast.error(`Wajib update ke versi ${infoVersi?.terbaru}. Tekan Muat ulang.`);
+      return;
+    }
     if (!data?.berwajah) {
       toast.error('Belum ada data wajah. Tekan Siapkan offline dulu (butuh internet).');
       return;
@@ -124,6 +130,8 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
           <LogOut size={20} />
         </button>
       </header>
+
+      {adaBaru(infoVersi) && infoVersi && <SpandukVersi terbaru={infoVersi.terbaru} wajib={wajibUpdate(infoVersi)} catatan={infoVersi.catatan} online={online} />}
 
       {/* Kartu sesi */}
       <section className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-brand-600 via-brand-700 to-brand-950 p-6 text-white shadow-lg shadow-brand-900/25">
@@ -227,10 +235,36 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
           />
         </label>
         <Baris judul="Akun" isi={<span className="truncate">{email}</span>} />
+        <Baris judul="Versi" isi={`${VERSI}${infoVersi && !adaBaru(infoVersi) ? ' · terbaru' : ''}`} />
       </section>
 
       {hadir.length > 0 && <DaftarHadir tanggal={hariIni} />}
     </main>
+  );
+}
+
+function SpandukVersi({ terbaru, wajib, catatan, online }: { terbaru: string; wajib: boolean; catatan: string | null; online: boolean }) {
+  const [proses, setProses] = useState(false);
+  return (
+    <section className={`flex items-center gap-3 rounded-3xl p-4 ${wajib ? 'bg-red-50 text-red-900' : 'bg-sky-50 text-sky-900'}`}>
+      <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-2xl ${wajib ? 'bg-red-100 text-red-700' : 'bg-sky-100 text-sky-700'}`}>
+        <RotateCw size={20} />
+      </span>
+      <span className="min-w-0 flex-1 text-sm">
+        <span className="block font-semibold">{wajib ? `Wajib update ke versi ${terbaru}` : `Versi ${terbaru} tersedia`}</span>
+        <span className="line-clamp-2 block opacity-75">{catatan ?? `Terpasang versi ${VERSI}`}</span>
+      </span>
+      <button
+        disabled={!online || proses}
+        onClick={() => {
+          setProses(true);
+          void muatUlangKeVersiBaru();
+        }}
+        className={`shrink-0 rounded-2xl px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50 ${wajib ? 'bg-red-600' : 'bg-sky-600'}`}
+      >
+        {proses ? 'Memuat…' : 'Muat ulang'}
+      </button>
+    </section>
   );
 }
 

@@ -5,13 +5,19 @@ import type { SampelWajah } from '../wajah/cocok';
 import { db, type JamaahRow } from './db';
 import { ServerSupabase } from './server';
 import { MesinSinkron, type HasilSinkron } from './sinkron';
+import { infoTersimpan, perbaruiVersi, wajibUpdate } from '../versi';
 
 let berjalan: Promise<HasilSinkron> | null = null;
 
 /** Sinkron dua arah. Panggilan bersamaan memakai proses yang sama. */
 export function sinkronkan(kabar?: (s: string) => void): Promise<HasilSinkron> {
+  if (wajibUpdate(infoTersimpan())) return Promise.reject(new Error('Wajib update aplikasi dulu. Tekan Muat ulang di beranda.'));
   berjalan ??= new MesinSinkron(db, new ServerSupabase(supabase), VERSI_MODEL)
     .jalankan(kabar)
+    .then(async (h) => {
+      await perbaruiVersi();
+      return h;
+    })
     .finally(() => {
       berjalan = null;
     });

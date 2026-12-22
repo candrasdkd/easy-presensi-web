@@ -3,8 +3,13 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import { VitePWA } from 'vite-plugin-pwa';
+import { readFileSync } from 'node:fs';
+
+/** Satu nomor versi dengan app Android (diubah oleh scripts/rilis.sh di repo mobile). */
+const VERSI = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version as string;
 
 export default defineConfig(({ command }) => ({
+  define: { __VERSI__: JSON.stringify(VERSI) },
   plugins: [
     react(),
     tailwindcss(),
