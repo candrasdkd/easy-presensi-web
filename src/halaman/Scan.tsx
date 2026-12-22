@@ -255,7 +255,12 @@ export default function Scan({ keluar }: { keluar: () => void }) {
         if (!s) throw new Error('Tidak ada sesi terbuka. Buka sesi dari beranda.');
         sesiAktif = s;
         setSesi(s);
-        [detektor, sidik] = await Promise.all([muatDetektor(), PembuatSidik.muat()]);
+        try {
+          [detektor, sidik] = await Promise.all([muatDetektor(), PembuatSidik.muat()]);
+        } catch (e) {
+          if (!navigator.onLine) throw new Error('Model wajah belum tersimpan di perangkat ini. Sambungkan internet, lalu tekan Siapkan offline di beranda.');
+          throw e;
+        }
         ({ sampel, jamaah } = await muatSampelLokal());
         if (sampel.length === 0) throw new Error('Belum ada data wajah. Sinkron dulu dari beranda.');
         if (henti) return;

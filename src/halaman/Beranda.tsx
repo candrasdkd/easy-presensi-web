@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import toast from 'react-hot-toast';
-import { ChevronRight, CloudOff, LoaderCircle, LogOut, RefreshCw, ScanFace, SlidersHorizontal, UserCheck } from 'lucide-react';
+import { ChevronRight, CircleAlert, CircleCheck, CloudOff, Download, LoaderCircle, LogOut, RefreshCw, ScanFace, SlidersHorizontal, UserCheck, WifiOff } from 'lucide-react';
 import type { Halaman } from '../App';
 import { supabase } from '../lib/supabase';
 import { db, formatJam, formatTanggal, formatTanggalPanjang, namaTampil } from '../lib/data/db';
 import { bukaSesi, jumlahBelumTerkirim, sesiTerbuka, tutupSesi } from '../lib/data/sesi';
 import { pengaturan, sinkronkan } from '../lib/data/layanan';
-import { PembuatSidik, VERSI_MODEL } from '../lib/wajah/embedder';
-import { muatDetektor } from '../lib/wajah/detektor';
+import { VERSI_MODEL } from '../lib/wajah/embedder';
+import { amankanMesin, cekKesiapan, siapkanOffline, type Kesiapan } from '../lib/offline';
 import { Avatar, Cincin, Logo } from '../komponen/ui';
 
 function useOnline() {
@@ -46,16 +46,30 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
   }, []);
   const [kabar, setKabar] = useState<string | null>(null);
   const [wajibKedip, setWajibKedip] = useState(pengaturan.wajibKedip);
-  const [mesin, setMesin] = useState<'memuat' | 'siap' | 'gagal'>('memuat');
+  const [kesiapan, setKesiapan] = useState<Kesiapan | null>(null);
+  const [menyiapkan, setMenyiapkan] = useState<string | null>(null);
+  const cek = () => cekKesiapan().then(setKesiapan);
 
-  // Muat model wajah di belakang layar: scan jadi cepat dibuka, dan file
-  // model tersimpan untuk dipakai tanpa internet.
+  // Cek ulang setiap data berubah. Saat online, model wajah diunduh & disimpan
+  // di belakang layar supaya scan langsung siap dipakai tanpa internet.
   useEffect(() => {
-    Promise.all([muatDetektor(), PembuatSidik.muat()]).then(
-      () => setMesin('siap'),
-      () => setMesin('gagal'),
-    );
+    void cek();
+  }, [data, belum]);
+  useEffect(() => {
+    if (navigator.onLine) amankanMesin().then(cek, () => {});
   }, []);
+
+  async function siapkan() {
+    try {
+      await siapkanOffline(setMenyiapkan);
+      toast.success('Siap dipakai offline');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setMenyiapkan(null);
+      void cek();
+    }
+  }
 
   async function sinkron() {
     try {
@@ -72,7 +86,11 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
 
   async function mulai() {
     if (!data?.berwajah) {
-      toast.error('Belum ada data wajah. Sinkron dulu (butuh internet).');
+      toast.error('Belum ada data wajah. Tekan Siapkan offline dulu (butuh internet).');
+      return;
+    }
+    if (!online && kesiapan && !kesiapan.siap) {
+      toast.error('Perangkat ini belum siap offline. Sambungkan internet lalu tekan Siapkan offline.');
       return;
     }
     const { data: u } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
@@ -169,6 +187,8 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
         </button>
       </section>
 
+      <KartuOffline kesiapan={kesiapan} online={online} menyiapkan={menyiapkan} siapkan={siapkan} />
+
       {/* Menu */}
       <section className="grid grid-cols-2 gap-3">
         <button disabled={!sesi} onClick={() => buka('manual')} className="kartu flex flex-col items-start gap-3 p-4 text-left transition active:scale-[0.98] disabled:opacity-50">
@@ -193,16 +213,6 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
 
       {/* Status & pengaturan */}
       <section className="kartu flex flex-col divide-y divide-stone-100 p-0 text-sm">
-        <Baris judul="Data di perangkat" isi={data ? `${data.jamaah} jamaah · ${data.berwajah} berwajah` : '…'} />
-        <Baris
-          judul="Model wajah"
-          isi={
-            <span className={`inline-flex items-center gap-1.5 ${mesin === 'gagal' ? 'text-red-600' : mesin === 'siap' ? 'text-brand-700' : 'text-stone-500'}`}>
-              <span className={`h-2 w-2 rounded-full ${mesin === 'gagal' ? 'bg-red-500' : mesin === 'siap' ? 'bg-brand-500' : 'animate-pulse bg-stone-400'}`} />
-              {mesin === 'siap' ? 'Siap, bisa offline' : mesin === 'memuat' ? 'Memuat…' : 'Gagal, cek internet'}
-            </span>
-          }
-        />
         <label className="flex items-center gap-3 px-5 py-4">
           <span className="flex-1">
             <span className="block font-medium">Wajib kedip</span>
@@ -221,6 +231,57 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
 
       {hadir.length > 0 && <DaftarHadir tanggal={hariIni} />}
     </main>
+  );
+}
+
+function KartuOffline({ kesiapan, online, menyiapkan, siapkan }: { kesiapan: Kesiapan | null; online: boolean; menyiapkan: string | null; siapkan: () => void }) {
+  const [buka, setBuka] = useState(false);
+  if (!kesiapan) return null;
+  const terbuka = buka || !kesiapan.siap;
+  return (
+    <section className={`kartu p-0 ${kesiapan.siap ? '' : 'border-amber-200 bg-amber-50/40'}`}>
+      <button onClick={() => setBuka((v) => !v)} className="flex w-full items-center gap-4 p-4 text-left">
+        <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl ${kesiapan.siap ? 'bg-brand-50 text-brand-700' : 'bg-amber-100 text-amber-700'}`}>
+          {kesiapan.siap ? <WifiOff size={22} /> : <CircleAlert size={22} />}
+        </span>
+        <span className="min-w-0 flex-1 text-sm">
+          <span className="block font-semibold">{kesiapan.siap ? 'Siap dipakai offline' : 'Belum siap offline'}</span>
+          <span className="block text-stone-500">
+            {kesiapan.siap ? 'Scan & absen tetap jalan tanpa internet' : `${kesiapan.kurang} hal perlu disiapkan selagi ada internet`}
+          </span>
+        </span>
+        <ChevronRight size={18} className={`text-stone-400 transition ${terbuka ? 'rotate-90' : ''}`} />
+      </button>
+      {terbuka && (
+        <div className="border-t border-stone-100 px-4 pt-2 pb-4">
+          <ul className="flex flex-col">
+            {kesiapan.syarat.map((s) => (
+              <li key={s.id} className="flex gap-3 py-2.5">
+                {s.ok ? (
+                  <CircleCheck size={20} className="mt-0.5 shrink-0 text-brand-600" />
+                ) : (
+                  <CircleAlert size={20} className={`mt-0.5 shrink-0 ${s.wajib ? 'text-amber-600' : 'text-stone-400'}`} />
+                )}
+                <span className="min-w-0 text-sm">
+                  <span className="block font-medium">
+                    {s.judul}
+                    {!s.wajib && <span className="ml-1.5 rounded-full bg-stone-100 px-1.5 py-0.5 text-[10px] font-semibold text-stone-500 uppercase">anjuran</span>}
+                  </span>
+                  <span className="block text-stone-500">{s.keterangan}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          {!kesiapan.syarat.every((s) => s.ok || s.id === 'layarUtama') && (
+            <button disabled={!online || menyiapkan !== null} onClick={siapkan} className="tombol-utama mt-2 w-full">
+              {menyiapkan ? <LoaderCircle size={18} className="animate-spin" /> : <Download size={18} />}
+              {menyiapkan ?? (online ? 'Siapkan offline' : 'Butuh internet untuk menyiapkan')}
+            </button>
+          )}
+          <p className="mt-3 text-xs text-stone-400">Siapkan sebelum berangkat ke lokasi. Data absen offline terkirim otomatis saat ada internet.</p>
+        </div>
+      )}
+    </section>
   );
 }
 

@@ -7,6 +7,8 @@ import { db } from './lib/data/db';
 
 // Buat ID perangkat sekali di awal (query pemantau tidak boleh menulis).
 void db.idHp();
+// Catat semua file yang dimuat (dipakai untuk menyimpan model wajah offline).
+performance.setResourceTimingBufferSize?.(1000);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
