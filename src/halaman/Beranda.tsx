@@ -11,6 +11,8 @@ import { VERSI_MODEL } from '../lib/wajah/embedder';
 import { VERSI, adaBaru, muatUlangKeVersiBaru, useInfoVersi, wajibUpdate } from '../lib/versi';
 import { amankanMesin, cekKesiapan, siapkanOffline, type Kesiapan } from '../lib/offline';
 import { Avatar, Cincin, Logo } from '../komponen/ui';
+import { useStatusSinkron } from '../komponen/sinkron';
+import { galatJaringan } from '../lib/data/otomatis';
 import { useMintaPin } from '../komponen/pin';
 
 function useOnline() {
@@ -47,6 +49,9 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
     return { jamaah, berwajah: new Set(wajah.map((w) => w.idJamaah)).size, terakhir };
   }, []);
   const [kabar, setKabar] = useState<string | null>(null);
+  const status = useStatusSinkron();
+  // Sinkron otomatis juga tampil di sini.
+  const jalan = kabar ?? (status.berjalan ? (status.kabar ?? 'Menyinkron…') : null);
   const [wajibKedip, setWajibKedip] = useState(pengaturan.wajibKedip);
   const pin = useMintaPin();
   const [keluar, setKeluar] = useState(false);
@@ -191,19 +196,23 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
       {/* Sinkron */}
       <section className="kartu flex items-center gap-4 p-4">
         <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl ${!online ? 'bg-stone-100 text-stone-500' : belum ? 'bg-amber-50 text-amber-700' : 'bg-brand-50 text-brand-700'}`}>
-          {!online ? <CloudOff size={22} /> : kabar ? <LoaderCircle size={22} className="animate-spin" /> : <RefreshCw size={22} />}
+          {!online ? <CloudOff size={22} /> : jalan ? <LoaderCircle size={22} className="animate-spin" /> : <RefreshCw size={22} />}
         </span>
         <div className="min-w-0 flex-1 text-sm">
-          <p className="font-semibold">{kabar ?? (belum ? `${belum} data belum terkirim` : 'Semua data terkirim')}</p>
+          <p className="font-semibold">{jalan ?? (belum ? `${belum} data belum terkirim` : 'Semua data terkirim')}</p>
           <p className="truncate text-stone-500">
             {!online
               ? 'Offline · terkirim otomatis saat ada internet'
-              : data?.terakhir
-                ? `Sinkron ${formatJam(data.terakhir)}${data.terakhir.slice(0, 10) === hariIni ? ' hari ini' : `, ${formatTanggalPanjang(new Date(data.terakhir))}`}`
-                : 'Belum pernah sinkron'}
+              : status.galat != null && !jalan
+                ? galatJaringan(status.galat)
+                  ? 'Tidak ada internet · dicoba lagi otomatis'
+                  : 'Sinkron gagal · dicoba lagi otomatis'
+                : data?.terakhir
+                  ? `Otomatis · terakhir ${formatJam(data.terakhir)}${data.terakhir.slice(0, 10) === hariIni ? ' hari ini' : `, ${formatTanggalPanjang(new Date(data.terakhir))}`}`
+                  : 'Belum pernah sinkron'}
           </p>
         </div>
-        <button disabled={kabar !== null || !online} onClick={sinkron} className="tombol-kedua px-4 py-2.5 text-sm">
+        <button disabled={jalan !== null || !online} onClick={sinkron} className="tombol-kedua px-4 py-2.5 text-sm">
           Sinkron
         </button>
       </section>

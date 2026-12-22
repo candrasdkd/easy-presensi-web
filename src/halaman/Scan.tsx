@@ -8,7 +8,8 @@ import { db, formatJam, formatTanggalPanjang, namaTampil, type JamaahRow, type S
 import { inisial } from '../komponen/ui';
 import { useMintaPin } from '../komponen/pin';
 import { absen, sesiTerbuka } from '../lib/data/sesi';
-import { muatSampelLokal, pengaturan } from '../lib/data/layanan';
+import { muatSampelLokal, pantauStatusSinkron, pengaturan, statusSinkron } from '../lib/data/layanan';
+import { BarisSinkronGelap, PenandaScan } from '../komponen/sinkron';
 import { GabungFrame, type SampelWajah } from '../lib/wajah/cocok';
 import { PembuatSidik } from '../lib/wajah/embedder';
 import { kotakDariMata, muatDetektor, paramTersimpan, tolehan, wajahDariHasil } from '../lib/wajah/detektor';
@@ -285,8 +286,25 @@ export default function Scan({ keluar }: { keluar: () => void }) {
       }
     };
 
+    // Sinkron otomatis membawa jamaah / wajah dari perangkat lain: langsung
+    // dikenali tanpa keluar dari mode scan.
+    let hasilDulu = statusSinkron().hasil;
+    const lepasSinkron = pantauStatusSinkron(() => {
+      const h = statusSinkron().hasil;
+      if (!h || h === hasilDulu) return;
+      hasilDulu = h;
+      if (!sampel.length || (h.diterima.jamaah ?? 0) + (h.diterima.wajah ?? 0) === 0) return;
+      muatSampelLokal().then(
+        (baru) => {
+          if (!henti) ({ sampel, jamaah } = baru);
+        },
+        (e) => console.warn('Gagal memuat ulang jamaah', e),
+      );
+    });
+
     return () => {
       henti = true;
+      lepasSinkron();
       clearTimeout(timer);
       matikan();
     };
@@ -323,7 +341,10 @@ export default function Scan({ keluar }: { keluar: () => void }) {
             <span className="block text-white/60">dari {totalJamaah}</span>
           </span>
         </div>
-        <TombolTahan keluar={cobaKeluar} />
+        <div className="flex items-center gap-2">
+          <PenandaScan />
+          <TombolTahan keluar={cobaKeluar} />
+        </div>
       </header>
 
       <div className="absolute inset-x-0 bottom-0 px-4" style={{ paddingBottom: 'max(1.5rem, env(safe-area-inset-bottom))' }}>
@@ -367,6 +388,7 @@ function LayarIdle({ jam, hadir, total, bangun }: { jam: Date; hadir: number; to
       <span className="mt-4 rounded-full bg-white/10 px-4 py-1.5 text-sm font-medium">
         {hadir} dari {total} hadir
       </span>
+      <BarisSinkronGelap />
       <div className="flex w-full max-w-sm flex-1 flex-col items-center justify-center">
         <button className="animate-denyut flex w-full flex-col items-center gap-3 rounded-[2rem] bg-brand-100 px-6 py-10 text-brand-900 shadow-[0_0_60px_rgba(116,198,164,0.35)]">
           <ScanFace size={76} strokeWidth={1.6} />

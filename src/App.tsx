@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { supabase } from './lib/supabase';
 import { db } from './lib/data/db';
 import { jumlahBelumTerkirim } from './lib/data/sesi';
-import { sinkronkan } from './lib/data/layanan';
+import { aturOnline, pantauStatusSinkron, sedangSinkron, sinkronkan, statusSinkron } from './lib/data/layanan';
+import { SinkronOtomatis } from './lib/data/otomatis';
+import { infoTersimpan, wajibUpdate } from './lib/versi';
 import Masuk from './halaman/Masuk';
 import Beranda from './halaman/Beranda';
 import Scan from './halaman/Scan';
@@ -60,24 +62,60 @@ export default function App() {
 }
 
 /**
- * Data absen yang belum terkirim dikirim sendiri saat ada internet (beberapa
- * detik setelah berubah), supaya tidak bergantung pada penyimpanan Safari.
+ * Sinkron otomatis selama sudah login dan halaman tampil (lihat
+ * `SinkronOtomatis`): absen terkirim beberapa detik setelah dicatat, supaya
+ * tidak bergantung pada penyimpanan Safari, dan jamaah & wajah dari perangkat
+ * lain ditarik berkala.
  */
 function useSinkronOtomatis(aktif: boolean) {
-  const belum = useLiveQuery(() => jumlahBelumTerkirim(db), [], 0);
-  const [online, setOnline] = useState(navigator.onLine);
+  const belum = useLiveQuery(() => jumlahBelumTerkirim(db), [], undefined);
+  const otomatis = useMemo(
+    () =>
+      new SinkronOtomatis({
+        jalankan: () => sinkronkan(),
+        sedangJalan: sedangSinkron,
+        boleh: () => !wajibUpdate(infoTersimpan()),
+      }),
+    [],
+  );
+
   useEffect(() => {
-    const ubah = () => setOnline(navigator.onLine);
-    addEventListener('online', ubah);
-    addEventListener('offline', ubah);
-    return () => {
-      removeEventListener('online', ubah);
-      removeEventListener('offline', ubah);
+    const jaringan = () => {
+      aturOnline(navigator.onLine);
+      otomatis.saatJaringan(navigator.onLine);
     };
-  }, []);
+    addEventListener('online', jaringan);
+    addEventListener('offline', jaringan);
+    if (!aktif) {
+      aturOnline(navigator.onLine);
+      return () => {
+        removeEventListener('online', jaringan);
+        removeEventListener('offline', jaringan);
+      };
+    }
+    otomatis.mulai();
+    const tampil = () => (document.visibilityState === 'visible' ? otomatis.kembali() : otomatis.keLatar());
+    // Setiap sinkron, dari tombol juga, menggeser jadwal berikutnya.
+    let jalan = statusSinkron().berjalan;
+    const lepas = pantauStatusSinkron(() => {
+      const s = statusSinkron();
+      if (s.berjalan === jalan) return;
+      jalan = s.berjalan;
+      if (jalan) otomatis.saatMulai();
+      else otomatis.saatSelesai(s.galat == null);
+    });
+    document.addEventListener('visibilitychange', tampil);
+    jaringan();
+    return () => {
+      otomatis.berhenti();
+      lepas();
+      document.removeEventListener('visibilitychange', tampil);
+      removeEventListener('online', jaringan);
+      removeEventListener('offline', jaringan);
+    };
+  }, [aktif, otomatis]);
+
   useEffect(() => {
-    if (!aktif || !online) return;
-    const t = setTimeout(() => sinkronkan().catch(() => {}), belum ? 5000 : 0);
-    return () => clearTimeout(t);
-  }, [aktif, online, belum]);
+    if (aktif && belum !== undefined) otomatis.saatBelum(belum);
+  }, [aktif, belum, otomatis]);
 }
