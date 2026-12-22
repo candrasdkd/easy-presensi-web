@@ -139,6 +139,24 @@ describe('sinkron', () => {
     expect(sv.tabel.sesi.find((x) => x.id === s.id)!.jam_tutup).not.toBeNull();
   });
 
+  it('diterima hanya menghitung data yang benar-benar berubah', async () => {
+    const sv = new ServerTiruan();
+    sv.tambah('jamaah', { id: 'j1', nama: 'Satu', nama_panggilan: null, deleted: false });
+    sv.tambah('wajah', { id: 'w1', id_jamaah: 'j1', embedding: [0.1, 0.2, 0.3], versi_model: 'mobilefacenet-v1', deleted: false });
+    const mesin = new MesinSinkron(db, sv, 'mobilefacenet-v1');
+    const s = await bukaSesi(db, { waktu: new Date(2026, 11, 20, 19) });
+    await absen(db, s, 'j1', { cara: 'manual' });
+    expect((await mesin.jalankan()).diterima).toEqual({ jamaah: 1, wajah: 1, sesi: 0, absensi: 0 });
+
+    // Absen sendiri kembali dengan jam server, dan unduhan mengulang
+    // beberapa menit terakhir: bukan data baru.
+    expect((await mesin.jalankan()).diterima).toEqual({ jamaah: 0, wajah: 0, sesi: 0, absensi: 0 });
+
+    sv.tabel.jamaah[0] = { ...sv.tabel.jamaah[0], nama: 'Satu Baru', updated_at: '2026-12-20T13:00:00.000Z' };
+    expect((await mesin.jalankan()).diterima).toEqual({ jamaah: 1, wajah: 0, sesi: 0, absensi: 0 });
+    expect((await db.jamaah.get('j1'))!.nama).toBe('Satu Baru');
+  });
+
   it('unduh saja: data server masuk, absen di perangkat ini tidak terkirim', async () => {
     const sv = new ServerTiruan();
     sv.tambah('jamaah', { id: 'j1', nama: 'Satu', nama_panggilan: null, deleted: false });
