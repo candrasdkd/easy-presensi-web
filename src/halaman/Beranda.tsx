@@ -202,14 +202,18 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
           <p className="font-semibold">{jalan ?? (belum ? `${belum} data belum terkirim` : 'Semua data terkirim')}</p>
           <p className="truncate text-stone-500">
             {!online
-              ? 'Offline · terkirim otomatis saat ada internet'
+              ? belum
+                ? 'Offline · kirim lewat Sinkron saat ada internet'
+                : 'Offline · absen tetap tersimpan di perangkat'
               : status.galat != null && !jalan
                 ? galatJaringan(status.galat)
-                  ? 'Tidak ada internet · dicoba lagi otomatis'
-                  : 'Sinkron gagal · dicoba lagi otomatis'
-                : data?.terakhir
-                  ? `Otomatis · terakhir ${formatJam(data.terakhir)}${data.terakhir.slice(0, 10) === hariIni ? ' hari ini' : `, ${formatTanggalPanjang(new Date(data.terakhir))}`}`
-                  : 'Belum pernah sinkron'}
+                  ? 'Tidak ada internet · data aman di perangkat'
+                  : 'Sinkron gagal · tekan Sinkron untuk mencoba lagi'
+                : belum && !jalan
+                  ? 'Tekan Sinkron untuk mengirim ke server'
+                  : data?.terakhir
+                    ? `Data server diperbarui ${formatJam(data.terakhir)}${data.terakhir.slice(0, 10) === hariIni ? ' hari ini' : `, ${formatTanggalPanjang(new Date(data.terakhir))}`}`
+                    : 'Belum pernah sinkron'}
           </p>
         </div>
         <button disabled={jalan !== null || !online} onClick={sinkron} className="tombol-kedua px-4 py-2.5 text-sm">
@@ -392,7 +396,7 @@ function KartuOffline({ kesiapan, online, menyiapkan, siapkan }: { kesiapan: Kes
               {menyiapkan ?? (online ? 'Siapkan offline' : 'Butuh internet untuk menyiapkan')}
             </button>
           )}
-          <p className="mt-3 text-xs text-stone-400">Siapkan sebelum berangkat ke lokasi. Data absen offline terkirim otomatis saat ada internet.</p>
+          <p className="mt-3 text-xs text-stone-400">Siapkan sebelum berangkat ke lokasi. Absen offline tersimpan di perangkat; kirim lewat tombol Sinkron saat ada internet.</p>
         </div>
       )}
     </section>

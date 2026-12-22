@@ -9,6 +9,8 @@ import { infoTersimpan, perbaruiVersi, wajibUpdate } from '../versi';
 import type { StatusSinkron } from './otomatis';
 
 let berjalan: Promise<HasilSinkron> | null = null;
+let berjalanKirim = false;
+let antre: Promise<HasilSinkron> | null = null;
 
 export type StatusLayanan = StatusSinkron & {
   /** Hasil sinkron terakhir yang berhasil. */
@@ -42,14 +44,43 @@ export const aturOnline = (online: boolean) => {
   if (online !== status.online) ubahStatus({ online });
 };
 
-/** Sinkron dua arah. Panggilan bersamaan memakai proses yang sama. */
+const tolakWajibUpdate = () => Promise.reject(new Error('Wajib update aplikasi dulu. Tekan Muat ulang di beranda.'));
+
+/**
+ * Tombol Sinkron: unduh lalu kirim absen dari perangkat ini. Kalau unduhan
+ * otomatis sedang berjalan, menunggu itu selesai dulu; panggilan bersamaan
+ * memakai proses yang sama.
+ */
 export function sinkronkan(kabar?: (s: string) => void): Promise<HasilSinkron> {
-  if (wajibUpdate(infoTersimpan())) return Promise.reject(new Error('Wajib update aplikasi dulu. Tekan Muat ulang di beranda.'));
-  berjalan ??= jalankanSinkron(kabar);
+  if (wajibUpdate(infoTersimpan())) return tolakWajibUpdate();
+  const ada = berjalan;
+  if (ada && !berjalanKirim) {
+    antre ??= ada
+      .catch(() => {})
+      .then(() => {
+        antre = null;
+        return sinkronkan(kabar);
+      });
+    return antre;
+  }
+  return mulai(true, kabar);
+}
+
+/** Hanya unduh data server, tanpa mengirim apa pun (sinkron otomatis). */
+export function unduhDataServer(kabar?: (s: string) => void): Promise<HasilSinkron> {
+  if (wajibUpdate(infoTersimpan())) return tolakWajibUpdate();
+  return mulai(false, kabar);
+}
+
+/** Yang sedang berjalan dipakai lagi: sinkron penuh juga mengunduh. */
+function mulai(kirim: boolean, kabar?: (s: string) => void): Promise<HasilSinkron> {
+  if (berjalan) return berjalan;
+  berjalanKirim = kirim;
+  berjalan = jalankanSinkron(kirim, kabar);
   return berjalan;
 }
 
-async function jalankanSinkron(kabar?: (s: string) => void): Promise<HasilSinkron> {
+async function jalankanSinkron(kirim: boolean, kabar?: (s: string) => void): Promise<HasilSinkron> {
   // Ditunda satu langkah supaya `berjalan` sudah terisi saat pendengar dikabari.
   await Promise.resolve();
   ubahStatus({ berjalan: true, kabar: 'Menghubungi server…' });
@@ -57,7 +88,7 @@ async function jalankanSinkron(kabar?: (s: string) => void): Promise<HasilSinkro
     const h = await new MesinSinkron(db, new ServerSupabase(supabase), VERSI_MODEL).jalankan((k) => {
       kabar?.(k);
       ubahStatus({ kabar: k });
-    });
+    }, kirim);
     await perbaruiVersi();
     berjalan = null;
     ubahStatus({ berjalan: false, kabar: null, galat: null, hasil: h, selesai: Date.now() });

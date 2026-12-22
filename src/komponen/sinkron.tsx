@@ -50,7 +50,7 @@ export function PenandaScan() {
   );
 }
 
-/** Satu baris "Offline · 3 data dikirim otomatis…" untuk layar istirahat. */
+/** Satu baris "Offline · 3 data belum dikirim…" untuk layar istirahat. */
 export function BarisSinkronGelap() {
   const p = usePenandaSinkron();
   return (

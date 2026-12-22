@@ -139,6 +139,24 @@ describe('sinkron', () => {
     expect(sv.tabel.sesi.find((x) => x.id === s.id)!.jam_tutup).not.toBeNull();
   });
 
+  it('unduh saja: data server masuk, absen di perangkat ini tidak terkirim', async () => {
+    const sv = new ServerTiruan();
+    sv.tambah('jamaah', { id: 'j1', nama: 'Satu', nama_panggilan: null, deleted: false });
+    const mesin = new MesinSinkron(db, sv, 'mobilefacenet-v1');
+    const s = await bukaSesi(db, { waktu: new Date(2026, 11, 20, 19) });
+    await absen(db, s, 'j1', { cara: 'manual' });
+
+    const h = await mesin.jalankan(undefined, false);
+    expect([h.kirim, h.diterima.jamaah, h.terkirim]).toEqual([false, 1, {}]);
+    expect(sv.tabel.sesi).toHaveLength(0);
+    expect(sv.tabel.absensi).toHaveLength(0);
+    expect(await jumlahBelumTerkirim(db)).toBe(2);
+    expect(await db.baca('last_sync_at')).not.toBeNull();
+
+    expect((await mesin.jalankan()).terkirim).toEqual({ sesi: 1, absensi: 1 });
+    expect(await jumlahBelumTerkirim(db)).toBe(0);
+  });
+
   it('wajah dihapus di server ikut terhapus di HP', async () => {
     const sv = new ServerTiruan();
     sv.tambah('wajah', { id: 'w1', id_jamaah: 'j1', embedding: [1, 0], versi_model: 'mobilefacenet-v1', deleted: false });

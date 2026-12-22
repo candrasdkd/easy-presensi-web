@@ -30,10 +30,9 @@ function buat({ boleh = true } = {}) {
 
 const maju = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
-async function mulaiOnline(u: ReturnType<typeof buat>, belum = 0) {
+async function mulaiOnline(u: ReturnType<typeof buat>) {
   u.otomatis.mulai();
   u.otomatis.saatJaringan(true);
-  u.otomatis.saatBelum(belum);
   await maju(0);
 }
 
@@ -52,33 +51,28 @@ describe('sinkron otomatis', () => {
     expect(u.jalan).toBe(1);
   });
 
-  it('absen baru dikirim beberapa detik kemudian, lalu tiap 5 menit', async () => {
+  it('mengunduh tiap 5 menit', async () => {
     const u = buat();
     await mulaiOnline(u);
     expect(u.jalan).toBe(1);
-    u.otomatis.saatBelum(1);
-    await maju(3_000);
-    u.otomatis.saatBelum(2); // ikut jadwal yang sama, tidak mundur
-    await maju(2_000);
-    expect(u.jalan).toBe(2);
-    u.otomatis.saatBelum(0); // terkirim: tidak memicu
     await maju(5 * 60_000 - 1);
-    expect(u.jalan).toBe(2);
+    expect(u.jalan).toBe(1);
     await maju(1);
-    expect(u.jalan).toBe(3);
+    expect(u.jalan).toBe(2);
   });
 
-  it('data yang masuk selagi sinkron menyusul setelahnya', async () => {
+  it('jadwal lewat selagi sinkron berjalan: tidak menumpuk', async () => {
     const u = buat();
     let lepas = () => {};
     u.tahan = new Promise((r) => (lepas = r));
     await mulaiOnline(u);
-    u.otomatis.saatBelum(1);
-    await maju(60_000);
+    await maju(20 * 60_000);
     expect(u.jalan).toBe(1);
     u.tahan = null;
     lepas();
-    await maju(5_000);
+    await maju(5 * 60_000 - 1);
+    expect(u.jalan).toBe(1);
+    await maju(1);
     expect(u.jalan).toBe(2);
   });
 
@@ -87,7 +81,6 @@ describe('sinkron otomatis', () => {
     u.gagal = new TypeError('Failed to fetch');
     await mulaiOnline(u);
     expect(u.jalan).toBe(1);
-    u.otomatis.saatBelum(1); // tidak mempercepat
     await maju(29_000);
     expect(u.jalan).toBe(1);
     await maju(1_000);
@@ -113,7 +106,6 @@ describe('sinkron otomatis', () => {
     const u = buat();
     await mulaiOnline(u);
     u.otomatis.keLatar();
-    u.otomatis.saatBelum(3);
     await maju(30 * 60_000);
     expect(u.jalan).toBe(1);
     u.otomatis.kembali();
@@ -129,7 +121,6 @@ describe('sinkron otomatis', () => {
     const u = buat();
     await mulaiOnline(u);
     u.otomatis.berhenti();
-    u.otomatis.saatBelum(5);
     await maju(60 * 60_000);
     expect(u.jalan).toBe(1);
   });
@@ -141,7 +132,7 @@ describe('penanda', () => {
 
   it('offline: data menunggu internet', () => {
     const p = penandaSinkron({ ...dasar, online: false }, 3, null, jam);
-    expect([p.jenis, p.keterangan]).toEqual(['offline', '3 data dikirim otomatis saat ada internet']);
+    expect([p.jenis, p.keterangan]).toEqual(['offline', '3 data belum dikirim · tersimpan di perangkat']);
   });
 
   it('Wi-Fi nyala tapi internet mati dianggap offline', () => {
@@ -159,11 +150,11 @@ describe('penanda', () => {
     expect([p.jenis, p.keterangan]).toEqual(['menyinkron', 'Mengunduh wajah…']);
   });
 
-  it('online: kapan terakhir tersinkron', () => {
+  it('online: kapan terakhir diperbarui, data menunggu tombol', () => {
     const s = { ...dasar, selesai: jam - 3 * 60_000 };
-    expect(penandaSinkron(s, 0, null, jam).keterangan).toBe('Tersinkron 3 menit lalu');
-    expect(penandaSinkron(s, 2, null, jam).keterangan).toBe('2 data segera dikirim');
-    expect(penandaSinkron(dasar, 0, jam - 2 * 3_600_000, jam).keterangan).toBe('Tersinkron 2 jam lalu');
+    expect(penandaSinkron(s, 0, null, jam).keterangan).toBe('Diperbarui 3 menit lalu');
+    expect(penandaSinkron(s, 2, null, jam).keterangan).toBe('2 data belum dikirim · tekan Sinkron');
+    expect(penandaSinkron(dasar, 0, jam - 2 * 3_600_000, jam).keterangan).toBe('Diperbarui 2 jam lalu');
     expect(penandaSinkron(dasar, 0).keterangan).toBe('Belum pernah sinkron');
   });
 });

@@ -1,7 +1,7 @@
 // Kesiapan offline: apa saja yang harus sudah tersimpan di perangkat supaya
 // scan tetap jalan tanpa internet, plus langkah untuk menyiapkannya.
 import { db } from './data/db';
-import { sinkronkan } from './data/layanan';
+import { unduhDataServer } from './data/layanan';
 import { muatDetektor } from './wajah/detektor';
 import { PembuatSidik, VERSI_MODEL } from './wajah/embedder';
 
@@ -130,11 +130,11 @@ export async function amankanMesin(): Promise<void> {
   localStorage.setItem(KUNCI_ASET, JSON.stringify(daftar));
 }
 
-/** Satu tombol: sinkron data, unduh model, minta penyimpanan permanen. */
+/** Satu tombol: unduh data server, unduh model, minta penyimpanan permanen. */
 export async function siapkanOffline(kabar: (s: string) => void): Promise<void> {
   if (!navigator.onLine) throw new Error('Butuh internet untuk menyiapkan offline');
   kabar('Mengunduh data jamaah & wajah…');
-  await sinkronkan();
+  await unduhDataServer();
   kabar('Mengunduh model wajah…');
   await amankanMesin();
   kabar('Mengamankan penyimpanan…');

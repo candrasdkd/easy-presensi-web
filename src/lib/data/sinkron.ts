@@ -1,6 +1,7 @@
 // Port `lib/core/sinkron/sinkron.dart`, versi web: unduh dulu (jamaah, wajah,
 // sesi, absensi) lalu kirim sesi & absensi. Web tidak mengubah data jamaah
-// atau wajah, jadi keduanya hanya diunduh.
+// atau wajah, jadi keduanya hanya diunduh. `jalankan(kabar, false)` hanya
+// mengunduh (sinkron otomatis); absen baru terkirim lewat tombol Sinkron.
 import type { DbPresensi, SesiRow, AbsensiRow } from './db';
 
 export interface ServerSinkron {
@@ -13,6 +14,8 @@ export interface ServerSinkron {
 export interface HasilSinkron {
   diterima: Record<string, number>;
   terkirim: Record<string, number>;
+  /** False kalau hanya mengunduh: tidak ada yang dikirim. */
+  kirim: boolean;
 }
 
 const TUMPANG_MS = 2 * 60 * 1000;
@@ -28,18 +31,22 @@ export class MesinSinkron {
     private readonly ukuranHalaman = 500,
   ) {}
 
-  async jalankan(kabar?: (s: string) => void): Promise<HasilSinkron> {
+  async jalankan(kabar?: (s: string) => void, kirim = true): Promise<HasilSinkron> {
     const diterima: Record<string, number> = {};
     for (const t of TABEL) {
       kabar?.(`Mengunduh ${t}…`);
       diterima[t] = await this.unduh(t);
+    }
+    if (!kirim) {
+      await this.db.simpan('last_sync_at', new Date().toISOString());
+      return { diterima, terkirim: {}, kirim: false };
     }
     kabar?.('Mengirim sesi…');
     const terkirim = { sesi: await this.kirimSesi(), absensi: 0 };
     kabar?.('Mengirim absensi…');
     terkirim.absensi = await this.kirimAbsensi();
     await this.db.simpan('last_sync_at', new Date().toISOString());
-    return { diterima, terkirim };
+    return { diterima, terkirim, kirim: true };
   }
 
   private async unduh(tabel: (typeof TABEL)[number]): Promise<number> {

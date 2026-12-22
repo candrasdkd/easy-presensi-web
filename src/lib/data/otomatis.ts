@@ -14,21 +14,20 @@ export interface StatusSinkron {
 }
 
 export interface OpsiOtomatis {
-  /** Menjalankan sinkron; panggilan bersamaan memakai proses yang sama. */
+  /** Mengunduh data server; panggilan bersamaan memakai proses yang sama. */
   jalankan: () => Promise<unknown>;
   sedangJalan: () => boolean;
   /** Sinkron otomatis hanya kalau true (mis. tidak wajib update). */
   boleh?: () => boolean;
-  jedaPerubahanMs?: number;
   berkalaMs?: number;
   jedaKembaliMs?: number;
   sekarang?: () => number;
 }
 
 /**
- * Selama `mulai` (sudah login) dan ada jaringan, sinkron jalan sendiri:
+ * Selama `mulai` (sudah login) dan ada jaringan, data server diunduh sendiri
+ * (absen dari perangkat ini hanya terkirim lewat tombol Sinkron):
  * - saat dibuka dan saat jaringan menyala lagi;
- * - beberapa detik setelah ada data baru (absen);
  * - tiap 5 menit, untuk menarik jamaah & wajah dari perangkat lain;
  * - saat tab tampil lagi, kalau percobaan terakhir sudah lewat 1 menit.
  * Kalau gagal, percobaan berikutnya makin jarang (30 dtk, 1, 2, 4 menit,
@@ -44,14 +43,12 @@ export class SinkronOtomatis {
   private online = true;
   private tahuJaringan = false;
   private gagal = 0;
-  private belum: number | null = null;
   private coba: number | null = null;
-  private perluLagi = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private jadwal: number | null = null;
 
   constructor(o: OpsiOtomatis) {
-    this.o = { boleh: () => true, jedaPerubahanMs: 5_000, berkalaMs: 5 * 60_000, jedaKembaliMs: 60_000, sekarang: () => Date.now(), ...o };
+    this.o = { boleh: () => true, berkalaMs: 5 * 60_000, jedaKembaliMs: 60_000, sekarang: () => Date.now(), ...o };
   }
 
   mulai() {
@@ -61,7 +58,6 @@ export class SinkronOtomatis {
   berhenti() {
     this.aktif = false;
     this.tahuJaringan = false;
-    this.belum = null;
     this.batal();
   }
 
@@ -78,15 +74,6 @@ export class SinkronOtomatis {
     }
   }
 
-  /** Jumlah data belum terkirim. Hanya kenaikan (data baru) yang memicu. */
-  saatBelum(n: number) {
-    const dulu = this.belum;
-    this.belum = n;
-    if (dulu === null || n <= dulu) return;
-    if (this.o.sedangJalan()) this.perluLagi = true;
-    else if (this.gagal === 0) this.jadwalkan(this.o.jedaPerubahanMs);
-  }
-
   keLatar() {
     this.latar = true;
     this.batal();
@@ -101,24 +88,19 @@ export class SinkronOtomatis {
 
   saatMulai() {
     this.batal();
-    this.perluLagi = false;
     this.coba = this.o.sekarang();
   }
 
   saatSelesai(berhasil: boolean) {
     this.gagal = berhasil ? 0 : this.gagal + 1;
-    const lagi = this.perluLagi && berhasil;
-    this.perluLagi = false;
-    this.jadwalkan(lagi ? this.o.jedaPerubahanMs : this.jedaSetelahSelesai());
+    this.jadwalkan(this.jedaSetelahSelesai());
   }
 
   private async otomatis() {
     this.jadwal = null;
-    if (!this.aktif || this.latar) return;
-    if (this.o.sedangJalan()) {
-      this.perluLagi = true;
-      return;
-    }
+    // Yang sedang berjalan juga mengunduh; jadwal berikutnya dibuat saat
+    // ia selesai (saatSelesai).
+    if (!this.aktif || this.latar || this.o.sedangJalan()) return;
     let ok = false;
     try {
       ok = this.online && this.o.boleh();
@@ -191,7 +173,7 @@ export function penandaSinkron(s: StatusSinkron, belum: number, terakhir: number
       jenis: 'offline',
       label: 'Offline',
       labelPendek: 'Offline',
-      keterangan: belum ? `${belum} data dikirim otomatis saat ada internet` : 'Absen tetap bisa, tersimpan di perangkat',
+      keterangan: belum ? `${belum} data belum dikirim · tersimpan di perangkat` : 'Absen tetap bisa, tersimpan di perangkat',
     };
   }
   if (s.galat != null) {
@@ -200,7 +182,7 @@ export function penandaSinkron(s: StatusSinkron, belum: number, terakhir: number
           jenis: 'tanpaInternet',
           label: 'Tidak ada internet',
           labelPendek: 'Offline',
-          keterangan: belum ? `${belum} data menunggu · dicoba lagi otomatis` : 'Dicoba lagi otomatis',
+          keterangan: belum ? `${belum} data belum dikirim · tersimpan di perangkat` : 'Dicoba lagi otomatis',
         }
       : { jenis: 'gagal', label: 'Gagal sinkron', labelPendek: 'Gagal', keterangan: 'Dicoba lagi otomatis' };
   }
@@ -209,6 +191,6 @@ export function penandaSinkron(s: StatusSinkron, belum: number, terakhir: number
     jenis: 'online',
     label: 'Online',
     labelPendek: 'Online',
-    keterangan: belum ? `${belum} data segera dikirim` : kapan === null ? 'Belum pernah sinkron' : `Tersinkron ${relatif(kapan, sekarang)}`,
+    keterangan: belum ? `${belum} data belum dikirim · tekan Sinkron` : kapan === null ? 'Belum pernah sinkron' : `Diperbarui ${relatif(kapan, sekarang)}`,
   };
 }
