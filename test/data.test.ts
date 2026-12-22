@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { DbPresensi } from '../src/lib/data/db';
-import { absen, bukaSesi, jumlahBelumTerkirim, sesiTerbuka, tutupSesi } from '../src/lib/data/sesi';
+import { absen, bukaSesi, hapusDataPerangkat, jumlahBelumTerkirim, sesiTerbuka, tutupSesi } from '../src/lib/data/sesi';
 import { MesinSinkron, type ServerSinkron } from '../src/lib/data/sinkron';
 
 let db: DbPresensi;
@@ -48,6 +48,34 @@ describe('sesi & absen', () => {
     expect(r2.absen.skor).toBeCloseTo(0.81);
     expect((await absen(db, s, 'j2', { cara: 'manual', skor: 0.9 })).absen.skor).toBeNull();
     expect(await jumlahBelumTerkirim(db)).toBe(3);
+  });
+});
+
+describe('hapus data perangkat', () => {
+  it('ditolak selama ada absen belum terkirim', async () => {
+    const s = await bukaSesi(db, { waktu: new Date(2026, 11, 20, 19) });
+    await absen(db, s, 'j1', { cara: 'manual' });
+    await expect(hapusDataPerangkat(db)).rejects.toThrow('belum terkirim');
+    expect(await db.absensi.count()).toBe(1);
+  });
+
+  it('semua terkirim: data, PIN & posisi sinkron dihapus, ID perangkat tetap', async () => {
+    await db.jamaah.put({ id: 'j1', nama: 'Satu', panggilan: null, kelompok: null, deleted: false });
+    await db.wajah.put({ id: 'w1', idJamaah: 'j1', embedding: new Float32Array([1, 0]), versiModel: 'm', deleted: false });
+    const s = await bukaSesi(db, { waktu: new Date(2026, 11, 20, 19) });
+    await absen(db, s, 'j1', { cara: 'manual' });
+    await db.sesi.toCollection().modify({ statusUpload: 1 });
+    await db.absensi.toCollection().modify({ statusUpload: 1 });
+    await db.simpan('kursor_jamaah', '2026-12-20T00:00:00.000Z');
+    await db.simpan('pin_hash', 'x');
+    const hp = await db.idHp();
+
+    await hapusDataPerangkat(db);
+
+    for (const t of [db.jamaah, db.wajah, db.sesi, db.absensi]) expect(await t.count()).toBe(0);
+    expect(await db.baca('kursor_jamaah')).toBeUndefined();
+    expect(await db.baca('pin_hash')).toBeUndefined();
+    expect(await db.idHp()).toBe(hp);
   });
 });
 

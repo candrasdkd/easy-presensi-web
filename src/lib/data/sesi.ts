@@ -81,6 +81,21 @@ export function absen(
   });
 }
 
+/**
+ * Menghapus data jamaah, sidik wajah, sesi, absensi, PIN admin, dan posisi
+ * sinkron dari perangkat ini, mis. saat keluar akun di iPhone yang dipakai
+ * bergantian. ID perangkat tetap. Ditolak kalau masih ada data yang belum
+ * terkirim, supaya absensi tidak hilang. Semua bisa diunduh lagi lewat sinkron.
+ */
+export async function hapusDataPerangkat(db: DbPresensi): Promise<void> {
+  await db.transaction('rw', [db.jamaah, db.wajah, db.sesi, db.absensi, db.pengaturan], async () => {
+    const belum = await jumlahBelumTerkirim(db);
+    if (belum > 0) throw new Error(`Masih ada ${belum} data yang belum terkirim. Sinkron dulu.`);
+    await Promise.all([db.jamaah.clear(), db.wajah.clear(), db.sesi.clear(), db.absensi.clear()]);
+    await db.pengaturan.where('kunci').notEqual('id_hp').delete();
+  });
+}
+
 export async function jumlahBelumTerkirim(db: DbPresensi): Promise<number> {
   const [s, a] = await Promise.all([db.sesi.where('statusUpload').equals(0).count(), db.absensi.where('statusUpload').equals(0).count()]);
   return s + a;
