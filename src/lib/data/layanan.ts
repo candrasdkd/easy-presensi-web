@@ -6,22 +6,67 @@ import { db, type JamaahRow } from './db';
 import { ServerSupabase } from './server';
 import { MesinSinkron, type HasilSinkron } from './sinkron';
 import { infoTersimpan, perbaruiVersi, wajibUpdate } from '../versi';
+import type { StatusSinkron } from './otomatis';
 
 let berjalan: Promise<HasilSinkron> | null = null;
+
+export type StatusLayanan = StatusSinkron & {
+  /** Hasil sinkron terakhir yang berhasil. */
+  hasil: HasilSinkron | null;
+};
+
+let status: StatusLayanan = {
+  online: typeof navigator === 'undefined' || !('onLine' in navigator) ? true : navigator.onLine,
+  berjalan: false,
+  kabar: null,
+  galat: null,
+  selesai: null,
+  hasil: null,
+};
+const pendengar = new Set<() => void>();
+
+function ubahStatus(ubah: Partial<StatusLayanan>) {
+  status = { ...status, ...ubah };
+  pendengar.forEach((f) => f());
+}
+
+/** Keadaan sinkron saat ini (otomatis maupun dari tombol). */
+export const statusSinkron = () => status;
+
+export function pantauStatusSinkron(f: () => void): () => void {
+  pendengar.add(f);
+  return () => pendengar.delete(f);
+}
+
+export const aturOnline = (online: boolean) => {
+  if (online !== status.online) ubahStatus({ online });
+};
 
 /** Sinkron dua arah. Panggilan bersamaan memakai proses yang sama. */
 export function sinkronkan(kabar?: (s: string) => void): Promise<HasilSinkron> {
   if (wajibUpdate(infoTersimpan())) return Promise.reject(new Error('Wajib update aplikasi dulu. Tekan Muat ulang di beranda.'));
-  berjalan ??= new MesinSinkron(db, new ServerSupabase(supabase), VERSI_MODEL)
-    .jalankan(kabar)
-    .then(async (h) => {
-      await perbaruiVersi();
-      return h;
-    })
-    .finally(() => {
-      berjalan = null;
-    });
+  berjalan ??= jalankanSinkron(kabar);
   return berjalan;
+}
+
+async function jalankanSinkron(kabar?: (s: string) => void): Promise<HasilSinkron> {
+  // Ditunda satu langkah supaya `berjalan` sudah terisi saat pendengar dikabari.
+  await Promise.resolve();
+  ubahStatus({ berjalan: true, kabar: 'Menghubungi server…' });
+  try {
+    const h = await new MesinSinkron(db, new ServerSupabase(supabase), VERSI_MODEL).jalankan((k) => {
+      kabar?.(k);
+      ubahStatus({ kabar: k });
+    });
+    await perbaruiVersi();
+    berjalan = null;
+    ubahStatus({ berjalan: false, kabar: null, galat: null, hasil: h, selesai: Date.now() });
+    return h;
+  } catch (e) {
+    berjalan = null;
+    ubahStatus({ berjalan: false, kabar: null, galat: e });
+    throw e;
+  }
 }
 
 export const sedangSinkron = () => berjalan !== null;
