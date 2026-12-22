@@ -31,6 +31,15 @@ export function bandingkanVersi(a: string, b: string): number {
 export const adaBaru = (i: InfoVersi | null, v = VERSI) => !!i && bandingkanVersi(v, i.terbaru) < 0;
 export const wajibUpdate = (i: InfoVersi | null, v = VERSI) => !!i && bandingkanVersi(v, i.minimal) < 0;
 
+/** Versi yang modal update-nya sudah ditutup, selama aplikasi terbuka. */
+const KUNCI_DIINGATKAN = 'update-diingatkan';
+
+export const versiDiingatkan = () => sessionStorage.getItem(KUNCI_DIINGATKAN);
+export const tandaiDiingatkan = (versi: string) => sessionStorage.setItem(KUNCI_DIINGATKAN, versi);
+
+/** Modal update muncul sekali per versi; versi sama = tidak terjadi apa-apa. */
+export const perluDiingatkan = (i: InfoVersi | null, diingatkan: string | null, v = VERSI) => adaBaru(i, v) && i?.terbaru !== diingatkan;
+
 export function infoTersimpan(): InfoVersi | null {
   try {
     return JSON.parse(localStorage.getItem(KUNCI) ?? 'null');

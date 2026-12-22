@@ -8,7 +8,7 @@ import { db, formatJam, formatTanggal, formatTanggalPanjang, namaTampil } from '
 import { bukaSesi, hapusDataPerangkat, jumlahBelumTerkirim, sesiTerbuka, tutupSesi } from '../lib/data/sesi';
 import { pengaturan, sedangSinkron, sinkronkan } from '../lib/data/layanan';
 import { VERSI_MODEL } from '../lib/wajah/embedder';
-import { VERSI, adaBaru, muatUlangKeVersiBaru, useInfoVersi, wajibUpdate } from '../lib/versi';
+import { VERSI, adaBaru, muatUlangKeVersiBaru, perluDiingatkan, tandaiDiingatkan, useInfoVersi, versiDiingatkan, wajibUpdate, type InfoVersi } from '../lib/versi';
 import { amankanMesin, cekKesiapan, siapkanOffline, type Kesiapan } from '../lib/offline';
 import { Avatar, Cincin, Logo } from '../komponen/ui';
 import { useStatusSinkron } from '../komponen/sinkron';
@@ -56,6 +56,7 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
   const pin = useMintaPin();
   const [keluar, setKeluar] = useState(false);
   const infoVersi = useInfoVersi();
+  const [diingatkan, setDiingatkan] = useState(versiDiingatkan);
   const [kesiapan, setKesiapan] = useState<Kesiapan | null>(null);
   const [menyiapkan, setMenyiapkan] = useState<string | null>(null);
   const cek = () => cekKesiapan().then(setKesiapan);
@@ -261,6 +262,10 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
       {hadir.length > 0 && <DaftarHadir tanggal={hariIni} />}
       {pin.elemen}
       {keluar && <DialogKeluar email={email} belum={belum} tutup={() => setKeluar(false)} />}
+      {/* Muat ulang butuh internet, dan jangan menimpa dialog lain. */}
+      {infoVersi && online && !keluar && !pin.elemen && perluDiingatkan(infoVersi, diingatkan) && (
+        <ModalUpdate info={infoVersi} tutup={() => setDiingatkan(infoVersi.terbaru)} />
+      )}
     </main>
   );
 }
@@ -320,6 +325,52 @@ function DialogKeluar({ email, belum, tutup }: { email: string; belum: number; t
           <button className="tombol-utama px-5 py-2.5 text-sm" disabled={proses} onClick={keluar}>
             {proses && <LoaderCircle size={16} className="animate-spin" />}
             Keluar
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Ajakan update saat versi terpasang lebih lama dari versi terbaru di server. */
+function ModalUpdate({ info, tutup }: { info: InfoVersi; tutup: () => void }) {
+  const [proses, setProses] = useState(false);
+  const wajib = wajibUpdate(info);
+  const judul = wajib ? 'Wajib update dulu' : 'Versi baru tersedia';
+
+  function nanti() {
+    if (proses) return;
+    tandaiDiingatkan(info.terbaru);
+    tutup();
+  }
+
+  function update() {
+    setProses(true);
+    // Ditandai juga di sini: kalau web versi baru belum tayang, setelah dimuat
+    // ulang cukup spanduk yang tampil, bukan modal lagi.
+    tandaiDiingatkan(info.terbaru);
+    void muatUlangKeVersiBaru();
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-4" onClick={nanti}>
+      <div className="kartu flex w-full max-w-sm flex-col gap-4" role="dialog" aria-modal="true" aria-label={judul} onClick={(e) => e.stopPropagation()}>
+        <div>
+          <h2 className="text-lg font-bold tracking-tight">{judul}</h2>
+          <p className="mt-1 text-sm text-stone-500">
+            {wajib
+              ? `Aplikasi ini versi ${VERSI}, sedangkan minimal versi ${info.minimal}. Update ke versi ${info.terbaru} supaya data absen tetap cocok dengan perangkat lain.`
+              : `Aplikasi ini versi ${VERSI}. Muat ulang untuk memakai versi ${info.terbaru}.`}
+          </p>
+          {info.catatan && <p className="mt-2 text-sm whitespace-pre-line text-stone-700">{info.catatan}</p>}
+        </div>
+        <div className="flex justify-end gap-2">
+          <button className="tombol-kedua px-5 py-2.5 text-sm" disabled={proses} onClick={nanti}>
+            Nanti
+          </button>
+          <button className="tombol-utama px-5 py-2.5 text-sm" disabled={proses} onClick={update}>
+            {proses && <LoaderCircle size={16} className="animate-spin" />}
+            {proses ? 'Memuat…' : 'Muat ulang'}
           </button>
         </div>
       </div>
