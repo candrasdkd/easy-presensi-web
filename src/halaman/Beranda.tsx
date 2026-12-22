@@ -1,0 +1,286 @@
+import { useEffect, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import toast from 'react-hot-toast';
+import { ChevronRight, CloudOff, LoaderCircle, LogOut, RefreshCw, ScanFace, SlidersHorizontal, UserCheck } from 'lucide-react';
+import type { Halaman } from '../App';
+import { supabase } from '../lib/supabase';
+import { db, formatJam, formatTanggal, formatTanggalPanjang, namaTampil } from '../lib/data/db';
+import { bukaSesi, jumlahBelumTerkirim, sesiTerbuka, tutupSesi } from '../lib/data/sesi';
+import { pengaturan, sinkronkan } from '../lib/data/layanan';
+import { PembuatSidik, VERSI_MODEL } from '../lib/wajah/embedder';
+import { muatDetektor } from '../lib/wajah/detektor';
+import { Avatar, Cincin, Logo } from '../komponen/ui';
+
+function useOnline() {
+  const [online, setOnline] = useState(navigator.onLine);
+  useEffect(() => {
+    const ubah = () => setOnline(navigator.onLine);
+    addEventListener('online', ubah);
+    addEventListener('offline', ubah);
+    return () => {
+      removeEventListener('online', ubah);
+      removeEventListener('offline', ubah);
+    };
+  }, []);
+  return online;
+}
+
+const sapaan = () => {
+  const j = new Date().getHours();
+  return j < 11 ? 'Selamat pagi' : j < 15 ? 'Selamat siang' : j < 18 ? 'Selamat sore' : 'Selamat malam';
+};
+
+export default function Beranda({ email, buka }: { email: string; buka: (h: Halaman) => void }) {
+  const hariIni = formatTanggal(new Date());
+  const online = useOnline();
+  const sesi = useLiveQuery(() => sesiTerbuka(db), []);
+  const hadir = useLiveQuery(() => db.absensi.where('tanggal').equals(hariIni).toArray(), [hariIni], []);
+  const belum = useLiveQuery(() => jumlahBelumTerkirim(db), [], 0);
+  const data = useLiveQuery(async () => {
+    const [jamaah, wajah, terakhir] = await Promise.all([
+      db.jamaah.filter((j) => !j.deleted).count(),
+      db.wajah.filter((w) => w.versiModel === VERSI_MODEL).toArray(),
+      db.baca('last_sync_at'),
+    ]);
+    return { jamaah, berwajah: new Set(wajah.map((w) => w.idJamaah)).size, terakhir };
+  }, []);
+  const [kabar, setKabar] = useState<string | null>(null);
+  const [wajibKedip, setWajibKedip] = useState(pengaturan.wajibKedip);
+  const [mesin, setMesin] = useState<'memuat' | 'siap' | 'gagal'>('memuat');
+
+  // Muat model wajah di belakang layar: scan jadi cepat dibuka, dan file
+  // model tersimpan untuk dipakai tanpa internet.
+  useEffect(() => {
+    Promise.all([muatDetektor(), PembuatSidik.muat()]).then(
+      () => setMesin('siap'),
+      () => setMesin('gagal'),
+    );
+  }, []);
+
+  async function sinkron() {
+    try {
+      setKabar('Menyiapkan…');
+      const h = await sinkronkan(setKabar);
+      const masuk = Object.values(h.diterima).reduce((a, b) => a + b, 0);
+      toast.success(`Sinkron selesai · ${masuk} diterima · ${h.terkirim.absensi} absen terkirim`);
+    } catch (e) {
+      toast.error(`Sinkron gagal: ${e instanceof Error ? e.message : e}`);
+    } finally {
+      setKabar(null);
+    }
+  }
+
+  async function mulai() {
+    if (!data?.berwajah) {
+      toast.error('Belum ada data wajah. Sinkron dulu (butuh internet).');
+      return;
+    }
+    const { data: u } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
+    await bukaSesi(db, { dibukaOleh: u.user?.id ?? null });
+    buka('scan');
+  }
+
+  async function tutup() {
+    if (!sesi || !confirm('Tutup sesi hari ini? Bisa dibuka lagi kapan saja.')) return;
+    await tutupSesi(db, sesi.id);
+    toast.success('Sesi ditutup');
+  }
+
+  const lewatWajah = hadir.filter((a) => a.cara === 'wajah').length;
+  const total = data?.jamaah ?? 0;
+  const persen = total ? hadir.length / total : 0;
+
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-lg flex-col gap-4 px-4 pb-10" style={{ paddingTop: 'max(1rem, env(safe-area-inset-top))' }}>
+      <header className="flex items-center gap-3 pt-2">
+        <Logo ukuran={42} />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm text-stone-500">{sapaan()}</p>
+          <h1 className="truncate text-lg font-bold tracking-tight">Easy Presensi</h1>
+        </div>
+        <button
+          aria-label="Keluar dari akun"
+          className="grid h-10 w-10 place-items-center rounded-full text-stone-500 active:bg-stone-200"
+          onClick={() => confirm(`Keluar dari ${email}? Data di perangkat ini tidak dihapus.`) && supabase.auth.signOut()}
+        >
+          <LogOut size={20} />
+        </button>
+      </header>
+
+      {/* Kartu sesi */}
+      <section className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-brand-600 via-brand-700 to-brand-950 p-6 text-white shadow-lg shadow-brand-900/25">
+        <div className="pointer-events-none absolute -top-16 -right-16 h-48 w-48 rounded-full bg-white/10" />
+        <div className="pointer-events-none absolute -bottom-20 -left-10 h-40 w-40 rounded-full bg-white/5" />
+        <div className="relative flex items-center gap-5">
+          <Cincin nilai={persen} ukuran={104} tebal={10}>
+            <div className="text-center leading-none">
+              <span className="text-3xl font-bold tabular-nums">{hadir.length}</span>
+              <span className="mt-1 block text-[11px] text-white/70">dari {total}</span>
+            </div>
+          </Cincin>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm text-white/70">{formatTanggalPanjang(new Date())}</p>
+            <p className="mt-1 text-xl font-semibold">Hadir hari ini</p>
+            <span className={`mt-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${sesi ? 'bg-white/15' : 'bg-black/20 text-white/80'}`}>
+              <span className={`h-1.5 w-1.5 rounded-full ${sesi ? 'animate-pulse bg-brand-300' : 'bg-white/50'}`} />
+              {sesi ? `Sesi dibuka ${formatJam(sesi.jamBuka)}` : 'Sesi belum dibuka'}
+            </span>
+          </div>
+        </div>
+        <div className="relative mt-5 grid grid-cols-2 gap-2 text-sm">
+          <div className="rounded-2xl bg-white/10 px-4 py-2.5">
+            <p className="text-white/60">Scan wajah</p>
+            <p className="text-lg font-semibold tabular-nums">{lewatWajah}</p>
+          </div>
+          <div className="rounded-2xl bg-white/10 px-4 py-2.5">
+            <p className="text-white/60">Manual</p>
+            <p className="text-lg font-semibold tabular-nums">{hadir.length - lewatWajah}</p>
+          </div>
+        </div>
+        <div className="relative mt-4 flex gap-2">
+          <button onClick={mulai} className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-white px-4 py-4 text-base font-semibold text-brand-800 shadow-sm transition active:scale-[0.98]">
+            <ScanFace size={22} /> {sesi ? 'Lanjut scan' : 'Buka sesi & scan'}
+          </button>
+          {sesi && (
+            <button onClick={tutup} className="rounded-2xl bg-white/15 px-4 py-4 font-semibold transition active:scale-[0.98] active:bg-white/25">
+              Tutup
+            </button>
+          )}
+        </div>
+      </section>
+
+      {/* Sinkron */}
+      <section className="kartu flex items-center gap-4 p-4">
+        <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl ${!online ? 'bg-stone-100 text-stone-500' : belum ? 'bg-amber-50 text-amber-700' : 'bg-brand-50 text-brand-700'}`}>
+          {!online ? <CloudOff size={22} /> : kabar ? <LoaderCircle size={22} className="animate-spin" /> : <RefreshCw size={22} />}
+        </span>
+        <div className="min-w-0 flex-1 text-sm">
+          <p className="font-semibold">{kabar ?? (belum ? `${belum} data belum terkirim` : 'Semua data terkirim')}</p>
+          <p className="truncate text-stone-500">
+            {!online
+              ? 'Offline · terkirim otomatis saat ada internet'
+              : data?.terakhir
+                ? `Sinkron ${formatJam(data.terakhir)}${data.terakhir.slice(0, 10) === hariIni ? ' hari ini' : `, ${formatTanggalPanjang(new Date(data.terakhir))}`}`
+                : 'Belum pernah sinkron'}
+          </p>
+        </div>
+        <button disabled={kabar !== null || !online} onClick={sinkron} className="tombol-kedua px-4 py-2.5 text-sm">
+          Sinkron
+        </button>
+      </section>
+
+      {/* Menu */}
+      <section className="grid grid-cols-2 gap-3">
+        <button disabled={!sesi} onClick={() => buka('manual')} className="kartu flex flex-col items-start gap-3 p-4 text-left transition active:scale-[0.98] disabled:opacity-50">
+          <span className="grid h-11 w-11 place-items-center rounded-2xl bg-sky-50 text-sky-700">
+            <UserCheck size={22} />
+          </span>
+          <span>
+            <span className="block font-semibold">Absen manual</span>
+            <span className="block text-xs text-stone-500">{sesi ? 'Cari nama jamaah' : 'Buka sesi dulu'}</span>
+          </span>
+        </button>
+        <button onClick={() => buka('uji')} className="kartu flex flex-col items-start gap-3 p-4 text-left transition active:scale-[0.98]">
+          <span className="grid h-11 w-11 place-items-center rounded-2xl bg-violet-50 text-violet-700">
+            <SlidersHorizontal size={22} />
+          </span>
+          <span>
+            <span className="block font-semibold">Uji & kalibrasi</span>
+            <span className="block text-xs text-stone-500">Cek skor wajah</span>
+          </span>
+        </button>
+      </section>
+
+      {/* Status & pengaturan */}
+      <section className="kartu flex flex-col divide-y divide-stone-100 p-0 text-sm">
+        <Baris judul="Data di perangkat" isi={data ? `${data.jamaah} jamaah · ${data.berwajah} berwajah` : '…'} />
+        <Baris
+          judul="Model wajah"
+          isi={
+            <span className={`inline-flex items-center gap-1.5 ${mesin === 'gagal' ? 'text-red-600' : mesin === 'siap' ? 'text-brand-700' : 'text-stone-500'}`}>
+              <span className={`h-2 w-2 rounded-full ${mesin === 'gagal' ? 'bg-red-500' : mesin === 'siap' ? 'bg-brand-500' : 'animate-pulse bg-stone-400'}`} />
+              {mesin === 'siap' ? 'Siap, bisa offline' : mesin === 'memuat' ? 'Memuat…' : 'Gagal, cek internet'}
+            </span>
+          }
+        />
+        <label className="flex items-center gap-3 px-5 py-4">
+          <span className="flex-1">
+            <span className="block font-medium">Wajib kedip</span>
+            <span className="block text-stone-500">Mencegah absen pakai foto</span>
+          </span>
+          <Saklar
+            nyala={wajibKedip}
+            ubah={(v) => {
+              pengaturan.setWajibKedip(v);
+              setWajibKedip(v);
+            }}
+          />
+        </label>
+        <Baris judul="Akun" isi={<span className="truncate">{email}</span>} />
+      </section>
+
+      {hadir.length > 0 && <DaftarHadir tanggal={hariIni} />}
+    </main>
+  );
+}
+
+function Baris({ judul, isi }: { judul: string; isi: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-4 px-5 py-4">
+      <span className="font-medium">{judul}</span>
+      <span className="min-w-0 text-right text-stone-500">{isi}</span>
+    </div>
+  );
+}
+
+function Saklar({ nyala, ubah }: { nyala: boolean; ubah: (v: boolean) => void }) {
+  return (
+    <button
+      role="switch"
+      aria-checked={nyala}
+      onClick={() => ubah(!nyala)}
+      className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${nyala ? 'bg-brand-600' : 'bg-stone-300'}`}
+    >
+      <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-[left] ${nyala ? 'left-[1.375rem]' : 'left-0.5'}`} />
+    </button>
+  );
+}
+
+function DaftarHadir({ tanggal }: { tanggal: string }) {
+  const [semua, setSemua] = useState(false);
+  const baris = useLiveQuery(async () => {
+    const absen = await db.absensi.where('tanggal').equals(tanggal).toArray();
+    const jamaah = await db.jamaah.bulkGet(absen.map((a) => a.idJamaah));
+    return absen.map((a, i) => ({ a, j: jamaah[i] })).sort((x, y) => y.a.jamMasuk.localeCompare(x.a.jamMasuk));
+  }, [tanggal]);
+  if (!baris) return null;
+  const tampil = semua ? baris : baris.slice(0, 6);
+  return (
+    <section className="kartu p-0">
+      <div className="flex items-center justify-between px-5 pt-5 pb-2">
+        <h2 className="font-semibold">Baru hadir</h2>
+        <span className="text-sm text-stone-400">{baris.length} orang</span>
+      </div>
+      <ul className="divide-y divide-stone-100">
+        {tampil.map(({ a, j }) => (
+          <li key={a.idJamaah} className="flex items-center gap-3 px-5 py-3">
+            <Avatar nama={namaTampil(j)} ukuran="sm" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium">{namaTampil(j)}</span>
+              <span className="block text-xs text-stone-500">
+                {a.cara === 'wajah' ? 'Scan wajah' : 'Manual'}
+                {a.statusUpload === 0 && <span className="text-amber-600"> · belum terkirim</span>}
+              </span>
+            </span>
+            <span className="text-sm tabular-nums text-stone-500">{formatJam(a.jamMasuk)}</span>
+          </li>
+        ))}
+      </ul>
+      {baris.length > 6 && (
+        <button onClick={() => setSemua((v) => !v)} className="flex w-full items-center justify-center gap-1 border-t border-stone-100 py-3 text-sm font-medium text-brand-700">
+          {semua ? 'Tampilkan lebih sedikit' : `Lihat semua (${baris.length})`} <ChevronRight size={16} className={semua ? '-rotate-90' : 'rotate-90'} />
+        </button>
+      )}
+    </section>
+  );
+}
