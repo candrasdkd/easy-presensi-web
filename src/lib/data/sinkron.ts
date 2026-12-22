@@ -1,6 +1,7 @@
 // Port `lib/core/sinkron/sinkron.dart`, versi web: unduh dulu (jamaah, wajah,
 // sesi, absensi) lalu kirim sesi & absensi. Web tidak mengubah data jamaah
-// atau wajah, jadi keduanya hanya diunduh.
+// atau wajah, jadi keduanya hanya diunduh. `jalankan(kabar, false)` hanya
+// mengunduh (sinkron otomatis); absen baru terkirim lewat tombol Sinkron.
 import type { DbPresensi, SesiRow, AbsensiRow } from './db';
 
 export interface ServerSinkron {
@@ -13,12 +14,33 @@ export interface ServerSinkron {
 export interface HasilSinkron {
   diterima: Record<string, number>;
   terkirim: Record<string, number>;
+  /** False kalau hanya mengunduh: tidak ada yang dikirim. */
+  kirim: boolean;
 }
 
 const TUMPANG_MS = 2 * 60 * 1000;
 const TABEL = ['jamaah', 'wajah', 'sesi', 'absensi'] as const;
 
 const iso = (v: unknown) => (v == null ? null : new Date(v as string).toISOString());
+
+/** Isi dua baris sama (termasuk embedding), tidak termasuk kolom [abaikan]. */
+function sama(a: object | undefined, b: object, abaikan: string[] = []): boolean {
+  if (!a) return false;
+  const x = a as Record<string, unknown>;
+  const y = b as Record<string, unknown>;
+  const kunci = Object.keys(y).filter((k) => !abaikan.includes(k));
+  if (Object.keys(x).filter((k) => !abaikan.includes(k)).length !== kunci.length) return false;
+  return kunci.every((k) => {
+    const v = x[k];
+    const w = y[k];
+    if (ArrayBuffer.isView(v) && ArrayBuffer.isView(w)) {
+      const p = v as unknown as ArrayLike<number>;
+      const q = w as unknown as ArrayLike<number>;
+      return p.length === q.length && Array.prototype.every.call(p, (n: number, i: number) => n === q[i]);
+    }
+    return v === w;
+  });
+}
 
 export class MesinSinkron {
   constructor(
@@ -28,18 +50,22 @@ export class MesinSinkron {
     private readonly ukuranHalaman = 500,
   ) {}
 
-  async jalankan(kabar?: (s: string) => void): Promise<HasilSinkron> {
+  async jalankan(kabar?: (s: string) => void, kirim = true): Promise<HasilSinkron> {
     const diterima: Record<string, number> = {};
     for (const t of TABEL) {
       kabar?.(`Mengunduh ${t}…`);
       diterima[t] = await this.unduh(t);
+    }
+    if (!kirim) {
+      await this.db.simpan('last_sync_at', new Date().toISOString());
+      return { diterima, terkirim: {}, kirim: false };
     }
     kabar?.('Mengirim sesi…');
     const terkirim = { sesi: await this.kirimSesi(), absensi: 0 };
     kabar?.('Mengirim absensi…');
     terkirim.absensi = await this.kirimAbsensi();
     await this.db.simpan('last_sync_at', new Date().toISOString());
-    return { diterima, terkirim };
+    return { diterima, terkirim, kirim: true };
   }
 
   private async unduh(tabel: (typeof TABEL)[number]): Promise<number> {
@@ -64,37 +90,48 @@ export class MesinSinkron {
     return total;
   }
 
+  /**
+   * True kalau isi baris di perangkat berubah (baris baru atau isinya beda).
+   * Baris yang sama persis dilewati: unduhan selalu mengulang beberapa menit
+   * terakhir, dan absen yang baru terkirim ikut kembali.
+   */
   private async simpanDariServer(tabel: string, b: Record<string, unknown>): Promise<boolean> {
     switch (tabel) {
-      case 'jamaah':
-        await this.db.jamaah.put({
+      case 'jamaah': {
+        const baru = {
           id: b.id as string,
           nama: b.nama as string,
           panggilan: (b.nama_panggilan as string | null) ?? null,
           kelompok: (b.kelompok as string | null) ?? null,
           deleted: Boolean(b.deleted),
-        });
+        };
+        if (sama(await this.db.jamaah.get(baru.id), baru)) return false;
+        await this.db.jamaah.put(baru);
         return true;
+      }
       case 'wajah': {
         const angka = (b.embedding as number[] | null) ?? [];
         if (b.deleted || b.versi_model !== this.versiModel || angka.length === 0) {
+          if (!(await this.db.wajah.get(b.id as string))) return false;
           await this.db.wajah.delete(b.id as string);
           return true;
         }
-        await this.db.wajah.put({
+        const baru = {
           id: b.id as string,
           idJamaah: b.id_jamaah as string,
           embedding: Float32Array.from(angka),
           versiModel: b.versi_model as string,
           deleted: false,
-        });
+        };
+        if (sama(await this.db.wajah.get(baru.id), baru)) return false;
+        await this.db.wajah.put(baru);
         return true;
       }
       case 'sesi': {
         const lokal = await this.db.sesi.get(b.id as string);
         if (lokal && lokal.statusUpload === 0) return false;
         const tutup = iso(b.jam_tutup);
-        await this.db.sesi.put({
+        const baru: SesiRow = {
           id: b.id as string,
           tanggal: b.tanggal as string,
           jamBuka: iso(b.jam_buka)!,
@@ -104,12 +141,14 @@ export class MesinSinkron {
           status: tutup == null ? 'buka' : 'tutup',
           ditutupOtomatis: Boolean(b.ditutup_otomatis),
           statusUpload: 1,
-        });
-        return true;
+        };
+        if (sama(lokal, baru)) return false;
+        await this.db.sesi.put(baru);
+        return !lokal || !sama(lokal, baru, ['statusUpload']);
       }
-      case 'absensi':
+      case 'absensi': {
         // Catatan di server selalu menang: dialah yang pertama tercatat.
-        await this.db.absensi.put({
+        const baru: AbsensiRow = {
           idJamaah: b.id_jamaah as string,
           tanggal: b.tanggal as string,
           idSesi: b.id_sesi as string,
@@ -118,8 +157,13 @@ export class MesinSinkron {
           skor: (b.skor as number | null) ?? null,
           idHp: b.id_hp as string,
           statusUpload: 1,
-        });
-        return true;
+        };
+        const lokal = await this.db.absensi.get([baru.idJamaah, baru.tanggal]);
+        if (sama(lokal, baru)) return false;
+        await this.db.absensi.put(baru);
+        // Absen sendiri yang baru terkirim hanya berganti tanda terkirimnya.
+        return !lokal || !sama(lokal, baru, ['statusUpload']);
+      }
     }
     return false;
   }

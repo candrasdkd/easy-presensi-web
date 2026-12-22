@@ -3,8 +3,7 @@ import type { Session } from '@supabase/supabase-js';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { supabase } from './lib/supabase';
 import { db } from './lib/data/db';
-import { jumlahBelumTerkirim } from './lib/data/sesi';
-import { aturOnline, pantauStatusSinkron, sedangSinkron, sinkronkan, statusSinkron } from './lib/data/layanan';
+import { aturOnline, pantauStatusSinkron, sedangSinkron, statusSinkron, unduhDataServer } from './lib/data/layanan';
 import { SinkronOtomatis } from './lib/data/otomatis';
 import { infoTersimpan, wajibUpdate } from './lib/versi';
 import Masuk from './halaman/Masuk';
@@ -62,17 +61,15 @@ export default function App() {
 }
 
 /**
- * Sinkron otomatis selama sudah login dan halaman tampil (lihat
- * `SinkronOtomatis`): absen terkirim beberapa detik setelah dicatat, supaya
- * tidak bergantung pada penyimpanan Safari, dan jamaah & wajah dari perangkat
- * lain ditarik berkala.
+ * Unduh data server otomatis selama sudah login dan halaman tampil (lihat
+ * `SinkronOtomatis`): jamaah & wajah dari perangkat lain ditarik berkala.
+ * Absen dari perangkat ini hanya terkirim lewat tombol Sinkron.
  */
 function useSinkronOtomatis(aktif: boolean) {
-  const belum = useLiveQuery(() => jumlahBelumTerkirim(db), [], undefined);
   const otomatis = useMemo(
     () =>
       new SinkronOtomatis({
-        jalankan: () => sinkronkan(),
+        jalankan: () => unduhDataServer(),
         sedangJalan: sedangSinkron,
         boleh: () => !wajibUpdate(infoTersimpan()),
       }),
@@ -114,8 +111,4 @@ function useSinkronOtomatis(aktif: boolean) {
       removeEventListener('offline', jaringan);
     };
   }, [aktif, otomatis]);
-
-  useEffect(() => {
-    if (aktif && belum !== undefined) otomatis.saatBelum(belum);
-  }, [aktif, belum, otomatis]);
 }
