@@ -6,6 +6,7 @@ import { CircleCheck, LoaderCircle, ScanFace, X } from 'lucide-react';
 import type { FaceLandmarker } from '@mediapipe/tasks-vision';
 import { db, formatJam, formatTanggalPanjang, namaTampil, type JamaahRow, type SesiRow } from '../lib/data/db';
 import { inisial } from '../komponen/ui';
+import { useMintaPin } from '../komponen/pin';
 import { absen, sesiTerbuka } from '../lib/data/sesi';
 import { muatSampelLokal, pengaturan } from '../lib/data/layanan';
 import { GabungFrame, type SampelWajah } from '../lib/wajah/cocok';
@@ -292,6 +293,10 @@ export default function Scan({ keluar }: { keluar: () => void }) {
   }, []);
 
   const bangunkan = useRef<() => Promise<void>>(async () => {});
+  const pin = useMintaPin();
+  const cobaKeluar = async () => {
+    if (await pin.minta('Keluar dari mode scan?', 'Hanya pengurus yang boleh keluar.')) keluar();
+  };
   const totalJamaah = useLiveQuery(() => db.jamaah.filter((j) => !j.deleted).count(), [], 0);
   const ok = hasil?.jenis === 'hadir' || hasil?.jenis === 'sudah';
 
@@ -318,7 +323,7 @@ export default function Scan({ keluar }: { keluar: () => void }) {
             <span className="block text-white/60">dari {totalJamaah}</span>
           </span>
         </div>
-        <TombolTahan keluar={keluar} />
+        <TombolTahan keluar={cobaKeluar} />
       </header>
 
       <div className="absolute inset-x-0 bottom-0 px-4" style={{ paddingBottom: 'max(1.5rem, env(safe-area-inset-bottom))' }}>
@@ -345,6 +350,7 @@ export default function Scan({ keluar }: { keluar: () => void }) {
 
       {/* Video tetap terpasang di bawah layar idle supaya kamera bisa dinyalakan lagi. */}
       {istirahat && <LayarIdle jam={jam} hadir={jumlahHadir} total={totalJamaah} bangun={() => bangunkan.current()} />}
+      {pin.elemen}
     </main>
   );
 }
@@ -372,7 +378,7 @@ function LayarIdle({ jam, hadir, total, bangun }: { jam: Date; hadir: number; to
   );
 }
 
-/** Keluar harus ditahan 1 detik supaya tidak tersentuh jamaah. */
+/** Keluar harus ditahan 1 detik (supaya dialog PIN tidak terbuka karena tersentuh jamaah). */
 function TombolTahan({ keluar }: { keluar: () => void }) {
   const t = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [tahan, setTahan] = useState(false);

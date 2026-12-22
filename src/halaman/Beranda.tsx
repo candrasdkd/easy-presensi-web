@@ -11,6 +11,7 @@ import { VERSI_MODEL } from '../lib/wajah/embedder';
 import { VERSI, adaBaru, muatUlangKeVersiBaru, useInfoVersi, wajibUpdate } from '../lib/versi';
 import { amankanMesin, cekKesiapan, siapkanOffline, type Kesiapan } from '../lib/offline';
 import { Avatar, Cincin, Logo } from '../komponen/ui';
+import { useMintaPin } from '../komponen/pin';
 
 function useOnline() {
   const [online, setOnline] = useState(navigator.onLine);
@@ -47,6 +48,7 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
   }, []);
   const [kabar, setKabar] = useState<string | null>(null);
   const [wajibKedip, setWajibKedip] = useState(pengaturan.wajibKedip);
+  const pin = useMintaPin();
   const infoVersi = useInfoVersi();
   const [kesiapan, setKesiapan] = useState<Kesiapan | null>(null);
   const [menyiapkan, setMenyiapkan] = useState<string | null>(null);
@@ -105,9 +107,19 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
   }
 
   async function tutup() {
-    if (!sesi || !confirm('Tutup sesi hari ini? Bisa dibuka lagi kapan saja.')) return;
+    if (!sesi || !(await pin.minta('Tutup sesi?', 'Sesi hari ini bisa dibuka lagi kapan saja.'))) return;
     await tutupSesi(db, sesi.id);
     toast.success('Sesi ditutup');
+  }
+
+  async function ubahKedip(v: boolean) {
+    const ok = await pin.minta(
+      v ? 'Nyalakan wajib kedip?' : 'Matikan wajib kedip?',
+      v ? 'Jamaah harus berkedip saat scan, supaya tidak bisa absen pakai foto.' : 'Absen pakai foto jadi lebih mudah lolos.',
+    );
+    if (!ok) return;
+    pengaturan.setWajibKedip(v);
+    setWajibKedip(v);
   }
 
   const lewatWajah = hadir.filter((a) => a.cara === 'wajah').length;
@@ -226,19 +238,14 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
             <span className="block font-medium">Wajib kedip</span>
             <span className="block text-stone-500">Mencegah absen pakai foto</span>
           </span>
-          <Saklar
-            nyala={wajibKedip}
-            ubah={(v) => {
-              pengaturan.setWajibKedip(v);
-              setWajibKedip(v);
-            }}
-          />
+          <Saklar nyala={wajibKedip} ubah={ubahKedip} />
         </label>
         <Baris judul="Akun" isi={<span className="truncate">{email}</span>} />
         <Baris judul="Versi" isi={`${VERSI}${infoVersi && !adaBaru(infoVersi) ? ' · terbaru' : ''}`} />
       </section>
 
       {hadir.length > 0 && <DaftarHadir tanggal={hariIni} />}
+      {pin.elemen}
     </main>
   );
 }
