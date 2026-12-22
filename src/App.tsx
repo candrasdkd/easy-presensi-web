@@ -10,13 +10,27 @@ import Beranda from './halaman/Beranda';
 import Scan from './halaman/Scan';
 import Manual from './halaman/Manual';
 import UjiScan from './halaman/UjiScan';
+import { HalamanBuatPin } from './komponen/pin';
+import { pinSudahDiatur } from './lib/pin';
 
 export type Halaman = 'beranda' | 'scan' | 'manual' | 'uji';
+
+/**
+ * Diingat supaya memuat ulang halaman saat mode scan tetap kembali ke mode
+ * scan: keluar dari mode scan hanya lewat PIN admin.
+ */
+const KUNCI_MODE_SCAN = 'mode-scan';
 
 export default function App() {
   const [sesi, setSesi] = useState<Session | null>(null);
   const [siap, setSiap] = useState(false);
-  const [halaman, setHalaman] = useState<Halaman>('beranda');
+  const [halaman, setHalamanAsli] = useState<Halaman>(() => (localStorage.getItem(KUNCI_MODE_SCAN) ? 'scan' : 'beranda'));
+  const adaPin = useLiveQuery(() => pinSudahDiatur(db), [], null);
+  const setHalaman = (h: Halaman) => {
+    if (h === 'scan') localStorage.setItem(KUNCI_MODE_SCAN, '1');
+    else localStorage.removeItem(KUNCI_MODE_SCAN);
+    setHalamanAsli(h);
+  };
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -29,8 +43,9 @@ export default function App() {
 
   useSinkronOtomatis(Boolean(sesi));
 
-  if (!siap) return null;
+  if (!siap || adaPin === null) return null;
   if (!sesi) return <Masuk />;
+  if (!adaPin) return <HalamanBuatPin />;
   const kembali = () => setHalaman('beranda');
   switch (halaman) {
     case 'scan':

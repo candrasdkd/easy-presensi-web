@@ -5,12 +5,13 @@ import { ChevronRight, CircleAlert, CircleCheck, CloudOff, Download, RotateCw, L
 import type { Halaman } from '../App';
 import { supabase } from '../lib/supabase';
 import { db, formatJam, formatTanggal, formatTanggalPanjang, namaTampil } from '../lib/data/db';
-import { bukaSesi, jumlahBelumTerkirim, sesiTerbuka, tutupSesi } from '../lib/data/sesi';
-import { pengaturan, sinkronkan } from '../lib/data/layanan';
+import { bukaSesi, hapusDataPerangkat, jumlahBelumTerkirim, sesiTerbuka, tutupSesi } from '../lib/data/sesi';
+import { pengaturan, sedangSinkron, sinkronkan } from '../lib/data/layanan';
 import { VERSI_MODEL } from '../lib/wajah/embedder';
 import { VERSI, adaBaru, muatUlangKeVersiBaru, useInfoVersi, wajibUpdate } from '../lib/versi';
 import { amankanMesin, cekKesiapan, siapkanOffline, type Kesiapan } from '../lib/offline';
 import { Avatar, Cincin, Logo } from '../komponen/ui';
+import { useMintaPin } from '../komponen/pin';
 
 function useOnline() {
   const [online, setOnline] = useState(navigator.onLine);
@@ -47,6 +48,8 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
   }, []);
   const [kabar, setKabar] = useState<string | null>(null);
   const [wajibKedip, setWajibKedip] = useState(pengaturan.wajibKedip);
+  const pin = useMintaPin();
+  const [keluar, setKeluar] = useState(false);
   const infoVersi = useInfoVersi();
   const [kesiapan, setKesiapan] = useState<Kesiapan | null>(null);
   const [menyiapkan, setMenyiapkan] = useState<string | null>(null);
@@ -105,9 +108,19 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
   }
 
   async function tutup() {
-    if (!sesi || !confirm('Tutup sesi hari ini? Bisa dibuka lagi kapan saja.')) return;
+    if (!sesi || !(await pin.minta('Tutup sesi?', 'Sesi hari ini bisa dibuka lagi kapan saja.'))) return;
     await tutupSesi(db, sesi.id);
     toast.success('Sesi ditutup');
+  }
+
+  async function ubahKedip(v: boolean) {
+    const ok = await pin.minta(
+      v ? 'Nyalakan wajib kedip?' : 'Matikan wajib kedip?',
+      v ? 'Jamaah harus berkedip saat scan, supaya tidak bisa absen pakai foto.' : 'Absen pakai foto jadi lebih mudah lolos.',
+    );
+    if (!ok) return;
+    pengaturan.setWajibKedip(v);
+    setWajibKedip(v);
   }
 
   const lewatWajah = hadir.filter((a) => a.cara === 'wajah').length;
@@ -125,7 +138,7 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
         <button
           aria-label="Keluar dari akun"
           className="grid h-10 w-10 place-items-center rounded-full text-stone-500 active:bg-stone-200"
-          onClick={() => confirm(`Keluar dari ${email}? Data di perangkat ini tidak dihapus.`) && supabase.auth.signOut()}
+          onClick={() => setKeluar(true)}
         >
           <LogOut size={20} />
         </button>
@@ -226,20 +239,78 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
             <span className="block font-medium">Wajib kedip</span>
             <span className="block text-stone-500">Mencegah absen pakai foto</span>
           </span>
-          <Saklar
-            nyala={wajibKedip}
-            ubah={(v) => {
-              pengaturan.setWajibKedip(v);
-              setWajibKedip(v);
-            }}
-          />
+          <Saklar nyala={wajibKedip} ubah={ubahKedip} />
         </label>
         <Baris judul="Akun" isi={<span className="truncate">{email}</span>} />
         <Baris judul="Versi" isi={`${VERSI}${infoVersi && !adaBaru(infoVersi) ? ' · terbaru' : ''}`} />
       </section>
 
       {hadir.length > 0 && <DaftarHadir tanggal={hariIni} />}
+      {pin.elemen}
+      {keluar && <DialogKeluar email={email} belum={belum} tutup={() => setKeluar(false)} />}
     </main>
+  );
+}
+
+/**
+ * Keluar akun, dengan pilihan menghapus data jamaah & sidik wajah dari
+ * perangkat ini (bawaan: hapus) kalau semuanya sudah terkirim.
+ */
+function DialogKeluar({ email, belum, tutup }: { email: string; belum: number; tutup: () => void }) {
+  const [hapus, setHapus] = useState(belum === 0);
+  const [proses, setProses] = useState(false);
+
+  async function keluar() {
+    const hapusData = hapus && belum === 0;
+    if (hapusData && sedangSinkron()) {
+      toast.error('Tunggu sinkron selesai dulu.');
+      return;
+    }
+    setProses(true);
+    // `local`: hanya perangkat ini yang keluar. Bawaan supabase-js (`global`)
+    // ikut mengeluarkan semua HP Android yang memakai akun yang sama. Tidak
+    // butuh internet.
+    await supabase.auth.signOut({ scope: 'local' });
+    if (!hapusData) return;
+    try {
+      await hapusDataPerangkat(db);
+      toast.success('Data di perangkat ini sudah dihapus');
+    } catch (e) {
+      toast.error(`Data gagal dihapus: ${e instanceof Error ? e.message : e}`);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-4" onClick={() => !proses && tutup()}>
+      <div className="kartu flex w-full max-w-sm flex-col gap-4" role="dialog" aria-modal="true" aria-label="Keluar dari akun" onClick={(e) => e.stopPropagation()}>
+        <div>
+          <h2 className="text-lg font-bold tracking-tight">Keluar dari akun?</h2>
+          <p className="mt-0.5 truncate text-sm text-stone-500">{email}</p>
+        </div>
+        {belum > 0 ? (
+          <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            Masih ada {belum} data yang belum terkirim. Data itu tetap tersimpan di perangkat ini dan dikirim setelah login lagi.
+          </p>
+        ) : (
+          <label className="flex items-start gap-3 rounded-2xl bg-stone-50 p-3 text-sm">
+            <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-brand-600" checked={hapus} onChange={(e) => setHapus(e.target.checked)} />
+            <span>
+              <span className="block font-medium">Hapus data jamaah & wajah dari perangkat ini</span>
+              <span className="block text-stone-500">Disarankan kalau perangkat dipakai bergantian. Semua sudah terkirim; data diunduh lagi lewat sinkron setelah login.</span>
+            </span>
+          </label>
+        )}
+        <div className="flex justify-end gap-2">
+          <button className="tombol-kedua px-5 py-2.5 text-sm" disabled={proses} onClick={tutup}>
+            Batal
+          </button>
+          <button className="tombol-utama px-5 py-2.5 text-sm" disabled={proses} onClick={keluar}>
+            {proses && <LoaderCircle size={16} className="animate-spin" />}
+            Keluar
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
