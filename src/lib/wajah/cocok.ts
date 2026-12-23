@@ -57,6 +57,19 @@ export function cocokkan(
 }
 
 /**
+ * Penjelasan angka untuk hasil yang gagal, supaya pengurus tahu nyaris lolos
+ * atau jauh. Tanpa nama, karena layarnya terlihat semua orang.
+ */
+export function rincianSkor(h: HasilCocok, ambang = 0.75): string | undefined {
+  // Dipotong, bukan dibulatkan: 0,748 tidak boleh tampil "0,75 · perlu 0,75".
+  const angka = (s: number) => (Math.floor(s * 100 + 1e-6) / 100).toFixed(2).replace('.', ',');
+  const [terbaik, kedua] = h.peringkat;
+  if (!terbaik || h.status === 'hadir') return undefined;
+  if (h.status === 'tidakDikenali') return `Kemiripan ${angka(terbaik.skor)} · perlu ${angka(ambang)}`;
+  return `Kemiripan ${angka(terbaik.skor)}` + (kedua ? ` · orang kedua ${angka(kedua.skor)}` : '');
+}
+
+/**
  * Port `GabungFrame`: kalau frame pertama sangat yakin (≥ ambang + 0,05)
  * langsung diputuskan; kalau belum, ambil sampai [maksFrame] frame dan pakai
  * yang terbaik. Frame yang menunjuk orang berbeda → "ragu", tidak menebak.

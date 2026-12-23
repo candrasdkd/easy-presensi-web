@@ -78,7 +78,7 @@ export async function cekKesiapan(): Promise<Kesiapan> {
       wajib: true,
       keterangan:
         jamaah > 0 && berwajah > 0
-          ? `${jamaah} jamaah · ${berwajah} berwajah${terakhir ? ` · sinkron ${new Date(terakhir).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}` : ''}`
+          ? `${jamaah} jamaah · ${berwajah} berwajah${terakhir ? ` · diambil ${new Date(terakhir).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}` : ''}`
           : 'Belum ada. Tekan Siapkan offline (butuh internet)',
     },
     {
@@ -133,7 +133,7 @@ export async function amankanMesin(): Promise<void> {
 /** Satu tombol: unduh data server, unduh model, minta penyimpanan permanen. */
 export async function siapkanOffline(kabar: (s: string) => void): Promise<void> {
   if (!navigator.onLine) throw new Error('Butuh internet untuk menyiapkan offline');
-  kabar('Mengunduh data jamaah & wajah…');
+  kabar('Mengambil data jamaah & wajah…');
   await unduhDataServer();
   kabar('Mengunduh model wajah…');
   await amankanMesin();

@@ -1,6 +1,7 @@
 // Port `lib/core/db/sesi_db.dart`: satu sesi per tanggal per HP, absen tidak
 // pernah menimpa catatan yang sudah ada.
 import { formatTanggal, type AbsensiRow, type Cara, type DbPresensi, type SesiRow } from './db';
+import type { BelumTerkirim } from './otomatis';
 
 const akhirHari = (iso: string) => {
   const t = new Date(iso);
@@ -90,13 +91,16 @@ export function absen(
 export async function hapusDataPerangkat(db: DbPresensi): Promise<void> {
   await db.transaction('rw', [db.jamaah, db.wajah, db.sesi, db.absensi, db.pengaturan], async () => {
     const belum = await jumlahBelumTerkirim(db);
-    if (belum > 0) throw new Error(`Masih ada ${belum} data yang belum terkirim. Sinkron dulu.`);
+    if (belum > 0) throw new Error(`Masih ada ${belum} data yang belum dikirim. Kirim dulu.`);
     await Promise.all([db.jamaah.clear(), db.wajah.clear(), db.sesi.clear(), db.absensi.clear()]);
     await db.pengaturan.where('kunci').notEqual('id_hp').delete();
   });
 }
 
-export async function jumlahBelumTerkirim(db: DbPresensi): Promise<number> {
-  const [s, a] = await Promise.all([db.sesi.where('statusUpload').equals(0).count(), db.absensi.where('statusUpload').equals(0).count()]);
-  return s + a;
+/** Data perangkat ini yang belum terkirim, dirinci per jenis. */
+export async function hitungBelumTerkirim(db: DbPresensi): Promise<BelumTerkirim> {
+  const [sesi, absensi] = await Promise.all([db.sesi.where('statusUpload').equals(0).count(), db.absensi.where('statusUpload').equals(0).count()]);
+  return { sesi, absensi };
 }
+
+export const jumlahBelumTerkirim = (db: DbPresensi): Promise<number> => hitungBelumTerkirim(db).then((b) => b.sesi + b.absensi);

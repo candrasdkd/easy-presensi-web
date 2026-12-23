@@ -10,9 +10,11 @@ import { useMintaPin } from '../komponen/pin';
 import { absen, sesiTerbuka } from '../lib/data/sesi';
 import { muatSampelLokal, pantauStatusSinkron, pengaturan, statusSinkron } from '../lib/data/layanan';
 import { BarisSinkronGelap, PenandaScan } from '../komponen/sinkron';
-import { GabungFrame, type SampelWajah } from '../lib/wajah/cocok';
+import { masalahCahaya, PESAN_CAHAYA, ukurCahaya } from '../lib/wajah/cahaya';
+import { GabungFrame, rincianSkor, type SampelWajah } from '../lib/wajah/cocok';
 import { PembuatSidik } from '../lib/wajah/embedder';
 import { kotakDariMata, muatDetektor, paramTersimpan, tolehan, wajahDariHasil } from '../lib/wajah/detektor';
+import { putarSuara, type Suara } from '../lib/suara';
 import { DetektorKedip } from '../lib/wajah/kedip';
 import { dariRgba, potongWajah, sudutMata } from '../lib/wajah/proses';
 
@@ -23,7 +25,11 @@ interface Hasil {
   jenis: JenisHasil;
   judul: string;
   keterangan: string;
+  /** Angka kecil untuk pengurus, mis. "Kemiripan 0,71 · perlu 0,75". */
+  rincian?: string;
 }
+
+const SUARA: Record<JenisHasil, Suara> = { hadir: 'berhasil', sudah: 'sudah', ragu: 'gagal', tidakDikenal: 'gagal' };
 
 const TAMPIL_MIN = 1500;
 const TAMPIL_MAKS = 4000;
@@ -84,6 +90,9 @@ export default function Scan({ keluar }: { keluar: () => void }) {
     };
   }, []);
 
+  /** Dialog PIN terbuka: wajah pengurus tidak ikut discan dan ketikan PIN tidak tersendat. */
+  const tahan = useRef(false);
+
   useEffect(() => {
     let henti = false;
     let aliran: MediaStream | null = null;
@@ -136,7 +145,8 @@ export default function Scan({ keluar }: { keluar: () => void }) {
 
     async function frame() {
       if (henti) return;
-      if (!tidur && !sibuk) {
+      if (tahan.current) aktifTerakhir = Date.now();
+      if (!tidur && !sibuk && !tahan.current) {
         sibuk = true;
         try {
           await prosesFrame();
@@ -228,6 +238,9 @@ export default function Scan({ keluar }: { keluar: () => void }) {
       const cocok = gabung.tambah(await sidik.sidik(input), sampel);
       if (!cocok) return; // belum yakin: ambil frame berikutnya
 
+      // Cahaya hanya disebut kalau scan gagal; yang dikenali tetap tercatat.
+      const cahaya = cocok.status === 'hadir' ? null : masalahCahaya(ukurCahaya(gambar, kotak));
+      const rincian = rincianSkor(cocok);
       let h: Hasil;
       if (cocok.status === 'hadir') {
         const id = cocok.peringkat[0].idJamaah;
@@ -238,12 +251,12 @@ export default function Scan({ keluar }: { keluar: () => void }) {
             ? { jenis: 'hadir', judul: nama, keterangan: `Hadir · ${formatJam(r.absen.jamMasuk)}` }
             : { jenis: 'sudah', judul: nama, keterangan: `Sudah absen tadi jam ${formatJam(r.absen.jamMasuk)}` };
       } else if (cocok.status === 'ragu') {
-        h = { jenis: 'ragu', judul: 'Kurang yakin', keterangan: 'Mundur sedikit, lalu coba lagi' };
+        h = { jenis: 'ragu', judul: 'Kurang yakin', keterangan: cahaya ? PESAN_CAHAYA[cahaya] : 'Mundur sedikit, lalu coba lagi', rincian };
       } else {
-        h = { jenis: 'tidakDikenal', judul: 'Wajah tidak dikenali', keterangan: 'Minta absen manual ke pengurus' };
+        h = { jenis: 'tidakDikenal', judul: 'Wajah tidak dikenali', keterangan: cahaya ? PESAN_CAHAYA[cahaya] : 'Minta absen manual ke pengurus', rincian };
       }
       const ok = h.jenis === 'hadir' || h.jenis === 'sudah';
-      if (h.jenis === 'hadir') bunyi();
+      void putarSuara(SUARA[h.jenis]);
       navigator.vibrate?.(ok ? 40 : [60, 60, 60]);
       setHasil(h);
       ubah(ok ? 'Terima kasih' : 'Coba lagi', ok ? 'berhasil' : 'gagal');
@@ -264,7 +277,7 @@ export default function Scan({ keluar }: { keluar: () => void }) {
           throw e;
         }
         ({ sampel, jamaah } = await muatSampelLokal());
-        if (sampel.length === 0) throw new Error('Belum ada data wajah. Sinkron dulu dari beranda.');
+        if (sampel.length === 0) throw new Error('Belum ada data wajah. Ambil data dulu dari beranda.');
         if (henti) return;
         await nyalakan();
         setSiap(null);
@@ -313,7 +326,9 @@ export default function Scan({ keluar }: { keluar: () => void }) {
   const bangunkan = useRef<() => Promise<void>>(async () => {});
   const pin = useMintaPin();
   const cobaKeluar = async () => {
+    tahan.current = true;
     if (await pin.minta('Keluar dari mode scan?', 'Hanya pengurus yang boleh keluar.')) keluar();
+    else tahan.current = false;
   };
   const totalJamaah = useLiveQuery(() => db.jamaah.filter((j) => !j.deleted).count(), [], 0);
   const ok = hasil?.jenis === 'hadir' || hasil?.jenis === 'sudah';
@@ -359,6 +374,7 @@ export default function Scan({ keluar }: { keluar: () => void }) {
                 {ok && <CircleCheck size={18} />}
                 {hasil.keterangan}
               </span>
+              {hasil.rincian && <span className="mt-0.5 block text-sm text-white/80 tabular-nums">{hasil.rincian}</span>}
             </span>
           </div>
         ) : (
@@ -434,21 +450,4 @@ function pesanGalat(e: unknown): string {
   if (nama === 'NotFoundError' || nama === 'OverconstrainedError') return 'Kamera depan tidak ditemukan.';
   if (nama === 'NotReadableError') return 'Kamera sedang dipakai aplikasi lain.';
   return e instanceof Error ? e.message : String(e);
-}
-
-let audio: AudioContext | null = null;
-function bunyi() {
-  try {
-    audio ??= new AudioContext();
-    const o = audio.createOscillator();
-    const g = audio.createGain();
-    o.frequency.value = 880;
-    g.gain.setValueAtTime(0.15, audio.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.18);
-    o.connect(g).connect(audio.destination);
-    o.start();
-    o.stop(audio.currentTime + 0.2);
-  } catch {
-    /* tanpa suara */
-  }
 }

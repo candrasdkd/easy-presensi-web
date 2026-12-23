@@ -6,7 +6,7 @@ Memakai **server Supabase yang sama** dengan app Android. Wajah yang didaftarkan
 
 ## Fitur
 
-- **Scan wajah otomatis** dengan bingkai oval, arahan posisi, gabungan beberapa frame, opsi wajib kedip (anti foto), bunyi saat hadir.
+- **Scan wajah otomatis** dengan bingkai oval, arahan posisi, gabungan beberapa frame, opsi wajib kedip (anti foto), nada berbeda untuk berhasil, sudah absen, dan gagal (bisa dimatikan di beranda).
 - **Offline dulu**: absensi disimpan di perangkat (IndexedDB) dan **dikirim sendiri** begitu ada internet.
 - **Buka/tutup sesi** dengan aturan yang sama dengan Android: satu sesi per tanggal per perangkat; sesi kemarin yang lupa ditutup ditutup otomatis.
 - **Absen manual** dengan pencarian nama/kelompok.
@@ -24,6 +24,7 @@ Pendaftaran wajah, impor jamaah, laporan, dan kirim ke EasySabil tetap lewat app
 | Potong & luruskan wajah 112×112 | `image_proses.dart` | `src/lib/wajah/proses.ts`, port **identik bit per bit** (diuji dengan data acuan dari kode Dart asli) |
 | Sidik wajah | MobileFaceNet `.tflite` | **File `.tflite` yang sama** lewat LiteRT.js (WASM) |
 | Pencocokan | ambang 0,75, selisih 0,10 | sama |
+| Saran cahaya | `cahaya.dart` | `cahaya.ts`, angka batasnya sama |
 
 Karena ML Kit tidak ada di web, kotak wajah dibuat dari posisi kedua mata (`skala × jarak mata`, digeser ke arah dagu). Nilainya bisa dikalibrasi di **Uji & kalibrasi** supaya potongan web semirip mungkin dengan Android.
 
@@ -56,7 +57,7 @@ Offline: aplikasi (±0,9 MB) disimpan saat dibuka pertama kali. Runtime & model 
 ### Catatan iPhone
 
 - Buka di Safari → Bagikan → **Add to Home Screen**, lalu jalankan dari ikon itu. Data situs yang di-*Add to Home Screen* jauh lebih aman dari pembersihan otomatis Safari.
-- Tetap **sinkron setelah setiap pengajian** (otomatis kalau ada internet; lihat "N data belum terkirim" di beranda).
+- Tekan **Kirim sekarang** setelah setiap pengajian (kartu "N data belum dikirim" di beranda). Yang otomatis hanya mengambil data dari server; absen dari perangkat ini tidak terkirim sendiri.
 
 ## Test
 

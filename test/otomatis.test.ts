@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { galatJaringan, penandaSinkron, SinkronOtomatis, type StatusSinkron } from '../src/lib/data/otomatis';
+import { galatJaringan, keadaanKirim, penandaSinkron, SinkronOtomatis, teksBelum, type StatusSinkron } from '../src/lib/data/otomatis';
 
 /** Penjadwal dengan sinkron tiruan yang mengabari seperti `layanan.ts`. */
 function buat({ boleh = true } = {}) {
@@ -128,7 +128,7 @@ describe('sinkron otomatis', () => {
 
 describe('penanda', () => {
   const jam = new Date(2026, 11, 22, 19).getTime();
-  const dasar: StatusSinkron = { online: true, berjalan: false, kabar: null, galat: null, selesai: null };
+  const dasar: StatusSinkron = { online: true, berjalan: false, kirim: false, kabar: null, galat: null, galatKirim: null, selesai: null };
 
   it('offline: data menunggu internet', () => {
     const p = penandaSinkron({ ...dasar, online: false }, 3, null, jam);
@@ -153,8 +153,53 @@ describe('penanda', () => {
   it('online: kapan terakhir diperbarui, data menunggu tombol', () => {
     const s = { ...dasar, selesai: jam - 3 * 60_000 };
     expect(penandaSinkron(s, 0, null, jam).keterangan).toBe('Diperbarui 3 menit lalu');
-    expect(penandaSinkron(s, 2, null, jam).keterangan).toBe('2 data belum dikirim · tekan Sinkron');
+    expect(penandaSinkron(s, 2, null, jam).keterangan).toBe('2 data belum dikirim');
     expect(penandaSinkron(dasar, 0, jam - 2 * 3_600_000, jam).keterangan).toBe('Diperbarui 2 jam lalu');
-    expect(penandaSinkron(dasar, 0).keterangan).toBe('Belum pernah sinkron');
+    expect(penandaSinkron(dasar, 0).keterangan).toBe('Belum ada data dari server');
+  });
+});
+
+describe('keadaan kirim', () => {
+  const jam = Date.UTC(2026, 11, 22, 5);
+  const dasar: StatusSinkron = { online: true, berjalan: false, kirim: false, kabar: null, galat: null, galatKirim: null, selesai: jam - 3 * 60_000 };
+  const ada = { absensi: 12, sesi: 1 };
+  const kosong = { absensi: 0, sesi: 0 };
+  const k = (s: Partial<StatusSinkron>, b = ada) => keadaanKirim({ ...dasar, ...s }, b, null, jam);
+
+  it('rincian memakai kata yang dipahami', () => {
+    expect(teksBelum(ada)).toBe('12 absen · 1 sesi');
+    expect(teksBelum(kosong)).toBe('');
+  });
+
+  it('belum dikirim: satu tombol utama', () => {
+    expect(k({})).toMatchObject({ jenis: 'menunggu', judul: '13 data belum dikirim', tombol: 'Kirim sekarang', utama: true });
+  });
+
+  it('unduhan otomatis tidak menutupi data yang belum dikirim', () => {
+    expect(k({ berjalan: true, kabar: 'Mengambil data absensi…' })).toEqual(k({}));
+    expect(k({ galat: { message: 'permission denied' } })).toEqual(k({}));
+  });
+
+  it('sedang mengirim: tanpa tombol', () => {
+    expect(k({ berjalan: true, kirim: true, kabar: 'Mengirim absensi…' })).toMatchObject({ judul: 'Sedang mengirim data', keterangan: 'Mengirim absensi…', tombol: null });
+    expect(k({ berjalan: true, kirim: true, kabar: 'Mengambil data wajah…' }, kosong).judul).toBe('Sedang mengambil data');
+    expect(k({ berjalan: true, kirim: true, kabar: 'Mengirim absensi…' }, kosong).judul).toBe('Hampir selesai');
+  });
+
+  it('gagal kirim tetap terbaca setelah unduhan otomatis berhasil', () => {
+    const g = k({ galatKirim: { code: '42501', message: 'permission denied' } });
+    expect(g).toMatchObject({ jenis: 'gagal', judul: 'Gagal mengirim data', tombol: 'Coba lagi' });
+    expect(g.keterangan).toContain('Minta pengelola server');
+    expect(k({ galatKirim: new TypeError('Failed to fetch') }).jenis).toBe('menunggu');
+  });
+
+  it('tanpa internet: data aman', () => {
+    expect(k({ online: false }).judul).toBe('13 data menunggu internet');
+    expect(k({ galat: new TypeError('Failed to fetch') }, kosong).judul).toBe('Tidak ada internet');
+  });
+
+  it('semua terkirim, dan perangkat baru', () => {
+    expect(k({}, kosong)).toMatchObject({ judul: 'Semua data sudah terkirim', keterangan: 'Data terbaru diambil 3 menit lalu.', utama: false });
+    expect(k({ selesai: null }, kosong)).toMatchObject({ jenis: 'kosong', tombol: 'Ambil data' });
   });
 });

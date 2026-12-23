@@ -6,6 +6,7 @@ import type { FaceLandmarker } from '@mediapipe/tasks-vision';
 import { namaTampil, type JamaahRow } from '../lib/data/db';
 import { muatSampelLokal } from '../lib/data/layanan';
 import type { SampelWajah } from '../lib/wajah/cocok';
+import { masalahCahaya, PESAN_CAHAYA, ukurCahaya, type NilaiCahaya } from '../lib/wajah/cahaya';
 import { cocokkan, kemiripan, type HasilCocok } from '../lib/wajah/cocok';
 import { PembuatSidik } from '../lib/wajah/embedder';
 import {
@@ -36,6 +37,7 @@ interface Keadaan {
   pesan: string;
   ms: number;
   kedip: number;
+  cahaya?: NilaiCahaya | null;
 }
 
 function Pengujian({ kembali }: { kembali: () => void }) {
@@ -72,7 +74,7 @@ function Pengujian({ kembali }: { kembali: () => void }) {
     (async () => {
       try {
         const [m, detektor, sidik] = await Promise.all([muatSampelLokal(), muatDetektor(), PembuatSidik.muat()]);
-        if (m.sampel.length === 0) throw new Error('Belum ada data wajah di perangkat ini. Sinkron dulu dari beranda.');
+        if (m.sampel.length === 0) throw new Error('Belum ada data wajah di perangkat ini. Ambil data dulu dari beranda.');
         if (batal) return;
         setMaster(m);
         setMesin({ detektor, sidik });
@@ -158,6 +160,7 @@ function Pengujian({ kembali }: { kembali: () => void }) {
         pesan: rasio < 0.25 ? 'Dekatkan wajah' : rasio > 0.62 ? 'Jauhkan sedikit' : '',
         ms: Math.round(performance.now() - mulai),
         kedip: wajah.kedip,
+        cahaya: ukurCahaya(gambar, kotak),
       });
     }
 
@@ -267,6 +270,7 @@ function Pengujian({ kembali }: { kembali: () => void }) {
             {keadaan.ms ? `${keadaan.ms} ms/frame · kedip ${keadaan.kedip.toFixed(2)}` : ' '}
             {keadaan.pesan && hasil ? ` · ${keadaan.pesan}` : ''}
           </p>
+          {keadaan.cahaya && <p className="text-stone-500">{teksCahaya(keadaan.cahaya)}</p>}
           <ol className="mt-1 flex flex-col gap-1">
             {hasil?.peringkat.slice(0, 3).map((s, i) => (
               <li key={s.idJamaah} className="flex justify-between rounded-xl bg-stone-50 px-3 py-2">
@@ -314,6 +318,12 @@ function Pengujian({ kembali }: { kembali: () => void }) {
       </section>
     </main>
   );
+}
+
+function teksCahaya(n: NilaiCahaya) {
+  const m = masalahCahaya(n);
+  const bulat = (x: number | null) => (x === null ? '-' : Math.round(x));
+  return `Cahaya: wajah ${bulat(n.wajah)} · latar ${bulat(n.latar)} · kiri ${bulat(n.kiri)} / kanan ${bulat(n.kanan)}${m ? ` · ${PESAN_CAHAYA[m]}` : ''}`;
 }
 
 function Penggeser(p: { label: string; min: number; max: number; langkah: number; nilai: number; ubah: (n: number) => void }) {
