@@ -5,10 +5,14 @@ export interface StatusSinkron {
   /** Ada jaringan menurut browser. Belum tentu internetnya jalan. */
   online: boolean;
   berjalan: boolean;
+  /** Yang sedang / terakhir berjalan dari tombol (mengirim), bukan unduhan otomatis. */
+  kirim: boolean;
   /** Langkah yang sedang dikerjakan, selama `berjalan`. */
   kabar: string | null;
   /** Galat sinkron terakhir; null kalau yang terakhir berhasil. */
   galat: unknown;
+  /** Galat pengiriman terakhir; bertahan sampai data dikirim lagi, supaya sebabnya sempat dibaca. */
+  galatKirim: unknown;
   /** Waktu (ms) sinkron terakhir yang berhasil. */
   selesai: number | null;
 }
@@ -167,7 +171,7 @@ export function relatif(ms: number, sekarang = Date.now()): string {
 
 /** `terakhir`: waktu sinkron terakhir yang tersimpan (ms), untuk setelah muat ulang. */
 export function penandaSinkron(s: StatusSinkron, belum: number, terakhir: number | null = null, sekarang = Date.now()): Penanda {
-  if (s.berjalan) return { jenis: 'menyinkron', label: 'Menyinkron', labelPendek: 'Sinkron', keterangan: s.kabar ?? 'Menghubungi server…' };
+  if (s.berjalan) return { jenis: 'menyinkron', label: s.kirim ? 'Mengirim' : 'Memperbarui', labelPendek: 'Memuat', keterangan: s.kabar ?? 'Menghubungi server…' };
   if (!s.online) {
     return {
       jenis: 'offline',
@@ -184,13 +188,101 @@ export function penandaSinkron(s: StatusSinkron, belum: number, terakhir: number
           labelPendek: 'Offline',
           keterangan: belum ? `${belum} data belum dikirim · tersimpan di perangkat` : 'Dicoba lagi otomatis',
         }
-      : { jenis: 'gagal', label: 'Gagal sinkron', labelPendek: 'Gagal', keterangan: 'Dicoba lagi otomatis' };
+      : { jenis: 'gagal', label: 'Ada masalah', labelPendek: 'Gagal', keterangan: 'Lihat Kirim data di beranda' };
   }
   const kapan = s.selesai ?? terakhir;
   return {
     jenis: 'online',
     label: 'Online',
     labelPendek: 'Online',
-    keterangan: belum ? `${belum} data belum dikirim · tekan Sinkron` : kapan === null ? 'Belum pernah sinkron' : `Diperbarui ${relatif(kapan, sekarang)}`,
+    keterangan: belum ? `${belum} data belum dikirim` : kapan === null ? 'Belum ada data dari server' : `Diperbarui ${relatif(kapan, sekarang)}`,
+  };
+}
+
+/** Penjelasan galat untuk pengurus: apa yang terjadi dan harus berbuat apa. */
+export function pesanGalat(e: unknown): string {
+  if (galatJaringan(e)) return 'Tidak ada internet. Coba lagi saat ada sinyal.';
+  const kode = typeof e === 'object' && e && 'code' in e ? String(e.code) : '';
+  const pesan = e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String(e.message) : String(e);
+  if (kode === '42501') return 'Akun ini belum diizinkan mengirim data. Minta pengelola server menjadikannya admin.';
+  if (kode === 'PGRST204' || kode === '42703') return 'Server belum siap menerima data ini. Minta pengelola server menjalankan file SQL terbaru.';
+  return /[.!?]$/.test(pesan) ? pesan : `${pesan}.`;
+}
+
+/** Data perangkat ini yang belum terkirim, per jenis. */
+export interface BelumTerkirim {
+  absensi: number;
+  sesi: number;
+}
+
+export const teksBelum = (b: BelumTerkirim) => [b.absensi && `${b.absensi} absen`, b.sesi && `${b.sesi} sesi`].filter(Boolean).join(' · ');
+
+export type JenisKirim = 'terkirim' | 'menunggu' | 'berjalan' | 'offline' | 'gagal' | 'kosong';
+
+export interface KeadaanKirim {
+  jenis: JenisKirim;
+  judul: string;
+  keterangan: string;
+  /** Teks tombol; null = tidak ada yang perlu ditekan. */
+  tombol: string | null;
+  /** Tombolnya hal utama yang harus dilakukan, bukan sekadar pilihan. */
+  utama: boolean;
+}
+
+/**
+ * Jawaban untuk "data di perangkat ini sudah masuk server belum, dan saya
+ * harus apa?". Sama dengan `keadaan_kirim.dart` di Android. Istilahnya hanya
+ * dua: **kirim** (ditekan sendiri) dan **ambil** (otomatis). Unduhan otomatis
+ * tidak pernah menutupi kabar bahwa masih ada data yang belum dikirim.
+ */
+export function keadaanKirim(s: StatusSinkron, belum: BelumTerkirim, terakhir: number | null = null, sekarang = Date.now()): KeadaanKirim {
+  const n = belum.absensi + belum.sesi;
+  const mengambil = s.berjalan && !s.kirim;
+  const kapan = s.selesai ?? terakhir;
+  const kabar = s.kabar ?? 'Menghubungi server…';
+
+  if (s.berjalan && s.kirim) {
+    // Semua sudah masuk server (atau memang tidak ada yang dikirim) tapi
+    // langkah terakhirnya belum selesai.
+    if (!n && kabar.startsWith('Mengirim')) return { jenis: 'berjalan', judul: 'Hampir selesai', keterangan: 'Memeriksa sekali lagi…', tombol: null, utama: false };
+    return { jenis: 'berjalan', judul: n ? 'Sedang mengirim data' : 'Sedang mengambil data', keterangan: kabar, tombol: null, utama: false };
+  }
+  if (!s.online || (s.galat != null && galatJaringan(s.galat))) {
+    return n
+      ? { jenis: 'offline', judul: `${n} data menunggu internet`, keterangan: 'Aman tersimpan di perangkat ini. Kirim nanti saat ada internet.', tombol: 'Coba kirim', utama: false }
+      : { jenis: 'offline', judul: 'Tidak ada internet', keterangan: 'Absen tetap bisa dipakai dan tersimpan di perangkat ini.', tombol: 'Coba lagi', utama: false };
+  }
+  // Pengiriman yang putus karena internet boleh langsung dicoba lagi, jadi
+  // kembali ke "belum dikirim" begitu internet jalan.
+  const masalah = n === 0 ? s.galat : s.galatKirim != null && !galatJaringan(s.galatKirim) ? s.galatKirim : null;
+  if (masalah != null) {
+    return {
+      jenis: 'gagal',
+      judul: n ? 'Gagal mengirim data' : 'Gagal mengambil data',
+      keterangan: `${pesanGalat(masalah)} Data di perangkat ini tetap aman.`,
+      tombol: 'Coba lagi',
+      utama: true,
+    };
+  }
+  if (n) {
+    return {
+      jenis: 'menunggu',
+      judul: `${n} data belum dikirim`,
+      keterangan: 'Baru tersimpan di perangkat ini. Tekan Kirim supaya masuk ke server dan terlihat di HP lain.',
+      tombol: 'Kirim sekarang',
+      utama: true,
+    };
+  }
+  if (kapan === null) {
+    return mengambil
+      ? { jenis: 'berjalan', judul: 'Sedang mengambil data', keterangan: kabar, tombol: null, utama: false }
+      : { jenis: 'kosong', judul: 'Belum ada data dari server', keterangan: 'Ambil dulu data jamaah dan wajah yang sudah ada di server.', tombol: 'Ambil data', utama: true };
+  }
+  return {
+    jenis: 'terkirim',
+    judul: 'Semua data sudah terkirim',
+    keterangan: mengambil ? 'Mengambil data terbaru…' : `Data terbaru diambil ${relatif(kapan, sekarang)}.`,
+    tombol: mengambil ? null : 'Ambil data terbaru',
+    utama: false,
   };
 }

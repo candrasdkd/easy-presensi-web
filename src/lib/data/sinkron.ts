@@ -53,7 +53,7 @@ export class MesinSinkron {
   async jalankan(kabar?: (s: string) => void, kirim = true): Promise<HasilSinkron> {
     const diterima: Record<string, number> = {};
     for (const t of TABEL) {
-      kabar?.(`Mengunduh ${t}…`);
+      kabar?.(`Mengambil data ${t}…`);
       diterima[t] = await this.unduh(t);
     }
     if (!kirim) {

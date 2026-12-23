@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Session } from '@supabase/supabase-js';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { akunTersimpan } from './lib/akun';
+import { lupakanSemua } from './lib/ingat';
+import { useHalaman } from './lib/navigasi';
 import { supabase } from './lib/supabase';
 import { db } from './lib/data/db';
 import { aturOnline, pantauStatusSinkron, sedangSinkron, statusSinkron, unduhDataServer } from './lib/data/layanan';
@@ -14,40 +16,27 @@ import UjiScan from './halaman/UjiScan';
 import { HalamanBuatPin } from './komponen/pin';
 import { pinSudahDiatur } from './lib/pin';
 
-export type Halaman = 'beranda' | 'scan' | 'manual' | 'uji';
-
-/**
- * Diingat supaya memuat ulang halaman saat mode scan tetap kembali ke mode
- * scan: keluar dari mode scan hanya lewat PIN admin.
- */
-const KUNCI_MODE_SCAN = 'mode-scan';
-
 export default function App() {
-  const [sesi, setSesi] = useState<Session | null>(null);
-  const [siap, setSiap] = useState(false);
-  const [halaman, setHalamanAsli] = useState<Halaman>(() => (localStorage.getItem(KUNCI_MODE_SCAN) ? 'scan' : 'beranda'));
+  const [akun, setAkun] = useState(() => akunTersimpan());
+  const { halaman, buka, kembali } = useHalaman();
   const adaPin = useLiveQuery(() => pinSudahDiatur(db), [], null);
-  const setHalaman = (h: Halaman) => {
-    if (h === 'scan') localStorage.setItem(KUNCI_MODE_SCAN, '1');
-    else localStorage.removeItem(KUNCI_MODE_SCAN);
-    setHalamanAsli(h);
-  };
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSesi(data.session);
-      setSiap(true);
-    });
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSesi(s));
+    // Sesi yang dibawa event tidak dipakai: isinya null juga saat token
+    // kedaluwarsa dan sedang offline (lihat `akunTersimpan`).
+    const { data } = supabase.auth.onAuthStateChange(() => setAkun(akunTersimpan()));
     return () => data.subscription.unsubscribe();
   }, []);
 
-  useSinkronOtomatis(Boolean(sesi));
+  useEffect(() => {
+    if (!akun) lupakanSemua();
+  }, [akun]);
 
-  if (!siap || adaPin === null) return null;
-  if (!sesi) return <Masuk />;
+  useSinkronOtomatis(akun !== null);
+
+  if (adaPin === null) return null;
+  if (!akun) return <Masuk />;
   if (!adaPin) return <HalamanBuatPin />;
-  const kembali = () => setHalaman('beranda');
   switch (halaman) {
     case 'scan':
       return <Scan keluar={kembali} />;
@@ -56,7 +45,7 @@ export default function App() {
     case 'uji':
       return <UjiScan kembali={kembali} />;
     default:
-      return <Beranda email={sesi.user.email ?? ''} buka={setHalaman} />;
+      return <Beranda akun={akun} buka={buka} />;
   }
 }
 

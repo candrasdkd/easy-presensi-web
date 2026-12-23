@@ -1,18 +1,20 @@
 import { useEffect, useState } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
 import toast from 'react-hot-toast';
-import { ChevronRight, CircleAlert, CircleCheck, CloudOff, Download, RotateCw, LoaderCircle, LogOut, RefreshCw, ScanFace, SlidersHorizontal, UserCheck, WifiOff } from 'lucide-react';
-import type { Halaman } from '../App';
+import { ChevronRight, CircleAlert, CircleCheck, Download, RotateCw, LoaderCircle, LogOut, ScanFace, SlidersHorizontal, UserCheck, WifiOff } from 'lucide-react';
+import type { Akun } from '../lib/akun';
+import { useLiveQueryIngat, useStateIngat } from '../lib/ingat';
+import type { Halaman } from '../lib/navigasi';
 import { supabase } from '../lib/supabase';
 import { db, formatJam, formatTanggal, formatTanggalPanjang, namaTampil } from '../lib/data/db';
-import { bukaSesi, hapusDataPerangkat, jumlahBelumTerkirim, sesiTerbuka, tutupSesi } from '../lib/data/sesi';
+import { bukaSesi, hapusDataPerangkat, hitungBelumTerkirim, sesiTerbuka, tutupSesi } from '../lib/data/sesi';
 import { pengaturan, sedangSinkron, sinkronkan } from '../lib/data/layanan';
 import { VERSI_MODEL } from '../lib/wajah/embedder';
 import { VERSI, adaBaru, muatUlangKeVersiBaru, perluDiingatkan, tandaiDiingatkan, useInfoVersi, versiDiingatkan, wajibUpdate, type InfoVersi } from '../lib/versi';
 import { amankanMesin, cekKesiapan, siapkanOffline, type Kesiapan } from '../lib/offline';
 import { Avatar, Cincin, Logo } from '../komponen/ui';
-import { useStatusSinkron } from '../komponen/sinkron';
-import { galatJaringan } from '../lib/data/otomatis';
+import { KartuKirim } from '../komponen/sinkron';
+import { teksBelum } from '../lib/data/otomatis';
+import { putarSuara } from '../lib/suara';
 import { useMintaPin } from '../komponen/pin';
 
 function useOnline() {
@@ -34,13 +36,14 @@ const sapaan = () => {
   return j < 11 ? 'Selamat pagi' : j < 15 ? 'Selamat siang' : j < 18 ? 'Selamat sore' : 'Selamat malam';
 };
 
-export default function Beranda({ email, buka }: { email: string; buka: (h: Halaman) => void }) {
+export default function Beranda({ akun, buka }: { akun: Akun; buka: (h: Halaman) => void }) {
   const hariIni = formatTanggal(new Date());
   const online = useOnline();
-  const sesi = useLiveQuery(() => sesiTerbuka(db), []);
-  const hadir = useLiveQuery(() => db.absensi.where('tanggal').equals(hariIni).toArray(), [hariIni], []);
-  const belum = useLiveQuery(() => jumlahBelumTerkirim(db), [], 0);
-  const data = useLiveQuery(async () => {
+  const sesi = useLiveQueryIngat('sesi', () => sesiTerbuka(db), []);
+  const hadir = useLiveQueryIngat(`hadir ${hariIni}`, () => db.absensi.where('tanggal').equals(hariIni).toArray(), [hariIni]) ?? [];
+  const belumRinci = useLiveQueryIngat('belum', () => hitungBelumTerkirim(db), []) ?? { sesi: 0, absensi: 0 };
+  const belum = belumRinci.sesi + belumRinci.absensi;
+  const data = useLiveQueryIngat('data', async () => {
     const [jamaah, wajah, terakhir] = await Promise.all([
       db.jamaah.filter((j) => !j.deleted).count(),
       db.wajah.filter((w) => w.versiModel === VERSI_MODEL).toArray(),
@@ -48,16 +51,13 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
     ]);
     return { jamaah, berwajah: new Set(wajah.map((w) => w.idJamaah)).size, terakhir };
   }, []);
-  const [kabar, setKabar] = useState<string | null>(null);
-  const status = useStatusSinkron();
-  // Sinkron otomatis juga tampil di sini.
-  const jalan = kabar ?? (status.berjalan ? (status.kabar ?? 'Menyinkron…') : null);
   const [wajibKedip, setWajibKedip] = useState(pengaturan.wajibKedip);
+  const [suara, setSuara] = useState(pengaturan.suara);
   const pin = useMintaPin();
   const [keluar, setKeluar] = useState(false);
   const infoVersi = useInfoVersi();
   const [diingatkan, setDiingatkan] = useState(versiDiingatkan);
-  const [kesiapan, setKesiapan] = useState<Kesiapan | null>(null);
+  const [kesiapan, setKesiapan] = useStateIngat<Kesiapan | null>('kesiapan', null);
   const [menyiapkan, setMenyiapkan] = useState<string | null>(null);
   const cek = () => cekKesiapan().then(setKesiapan);
 
@@ -82,16 +82,18 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
     }
   }
 
-  async function sinkron() {
+  /** Kegagalan tampil di kartu Kirim data; di sini hanya yang berhasil. */
+  async function kirim() {
+    if (wajibUpdate(infoVersi)) {
+      toast.error(`Wajib update ke versi ${infoVersi?.terbaru}. Tekan Muat ulang.`);
+      return;
+    }
+    const terkirim = teksBelum(await hitungBelumTerkirim(db));
     try {
-      setKabar('Menyiapkan…');
-      const h = await sinkronkan(setKabar);
-      const masuk = Object.values(h.diterima).reduce((a, b) => a + b, 0);
-      toast.success(`Sinkron selesai · ${masuk} diterima · ${h.terkirim.absensi} absen terkirim`);
+      await sinkronkan();
+      toast.success(terkirim ? `Terkirim: ${terkirim}` : 'Data sudah yang terbaru');
     } catch (e) {
-      toast.error(`Sinkron gagal: ${e instanceof Error ? e.message : e}`);
-    } finally {
-      setKabar(null);
+      console.error('Kirim data gagal', e);
     }
   }
 
@@ -108,15 +110,14 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
       toast.error('Perangkat ini belum siap offline. Sambungkan internet lalu tekan Siapkan offline.');
       return;
     }
-    const { data: u } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
-    await bukaSesi(db, { dibukaOleh: u.user?.id ?? null });
+    await bukaSesi(db, { dibukaOleh: akun.id });
     buka('scan');
   }
 
   async function tutup() {
     if (!sesi || !(await pin.minta('Tutup sesi?', 'Sesi hari ini bisa dibuka lagi kapan saja.'))) return;
     await tutupSesi(db, sesi.id);
-    toast.success('Sesi ditutup');
+    toast.success('Sesi ditutup. Tekan Kirim sekarang supaya absen masuk ke server.', { duration: 6000 });
   }
 
   async function ubahKedip(v: boolean) {
@@ -127,6 +128,12 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
     if (!ok) return;
     pengaturan.setWajibKedip(v);
     setWajibKedip(v);
+  }
+
+  function ubahSuara(v: boolean) {
+    pengaturan.setSuara(v);
+    setSuara(v);
+    if (v) void putarSuara('berhasil');
   }
 
   const lewatWajah = hadir.filter((a) => a.cara === 'wajah').length;
@@ -194,33 +201,7 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
         </div>
       </section>
 
-      {/* Sinkron */}
-      <section className="kartu flex items-center gap-4 p-4">
-        <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl ${!online ? 'bg-stone-100 text-stone-500' : belum ? 'bg-amber-50 text-amber-700' : 'bg-brand-50 text-brand-700'}`}>
-          {!online ? <CloudOff size={22} /> : jalan ? <LoaderCircle size={22} className="animate-spin" /> : <RefreshCw size={22} />}
-        </span>
-        <div className="min-w-0 flex-1 text-sm">
-          <p className="font-semibold">{jalan ?? (belum ? `${belum} data belum terkirim` : 'Semua data terkirim')}</p>
-          <p className="truncate text-stone-500">
-            {!online
-              ? belum
-                ? 'Offline · kirim lewat Sinkron saat ada internet'
-                : 'Offline · absen tetap tersimpan di perangkat'
-              : status.galat != null && !jalan
-                ? galatJaringan(status.galat)
-                  ? 'Tidak ada internet · data aman di perangkat'
-                  : 'Sinkron gagal · tekan Sinkron untuk mencoba lagi'
-                : belum && !jalan
-                  ? 'Tekan Sinkron untuk mengirim ke server'
-                  : data?.terakhir
-                    ? `Data server diperbarui ${formatJam(data.terakhir)}${data.terakhir.slice(0, 10) === hariIni ? ' hari ini' : `, ${formatTanggalPanjang(new Date(data.terakhir))}`}`
-                    : 'Belum pernah sinkron'}
-          </p>
-        </div>
-        <button disabled={jalan !== null || !online} onClick={sinkron} className="tombol-kedua px-4 py-2.5 text-sm">
-          Sinkron
-        </button>
-      </section>
+      <KartuKirim belum={belumRinci} terakhir={data?.terakhir ?? null} kirim={kirim} />
 
       <KartuOffline kesiapan={kesiapan} online={online} menyiapkan={menyiapkan} siapkan={siapkan} />
 
@@ -255,13 +236,20 @@ export default function Beranda({ email, buka }: { email: string; buka: (h: Hala
           </span>
           <Saklar nyala={wajibKedip} ubah={ubahKedip} />
         </label>
-        <Baris judul="Akun" isi={<span className="truncate">{email}</span>} />
+        <label className="flex items-center gap-3 px-5 py-4">
+          <span className="flex-1">
+            <span className="block font-medium">Suara saat absen</span>
+            <span className="block text-stone-500">Nada berbeda untuk berhasil dan gagal</span>
+          </span>
+          <Saklar nyala={suara} ubah={ubahSuara} />
+        </label>
+        <Baris judul="Akun" isi={<span className="truncate">{akun.email}</span>} />
         <Baris judul="Versi" isi={`${VERSI}${infoVersi && !adaBaru(infoVersi) ? ' · terbaru' : ''}`} />
       </section>
 
       {hadir.length > 0 && <DaftarHadir tanggal={hariIni} />}
       {pin.elemen}
-      {keluar && <DialogKeluar email={email} belum={belum} tutup={() => setKeluar(false)} />}
+      {keluar && <DialogKeluar email={akun.email} belum={belum} tutup={() => setKeluar(false)} />}
       {/* Muat ulang butuh internet, dan jangan menimpa dialog lain. */}
       {infoVersi && online && !keluar && !pin.elemen && perluDiingatkan(infoVersi, diingatkan) && (
         <ModalUpdate info={infoVersi} tutup={() => setDiingatkan(infoVersi.terbaru)} />
@@ -281,7 +269,7 @@ function DialogKeluar({ email, belum, tutup }: { email: string; belum: number; t
   async function keluar() {
     const hapusData = hapus && belum === 0;
     if (hapusData && sedangSinkron()) {
-      toast.error('Tunggu sinkron selesai dulu.');
+      toast.error('Data sedang dikirim atau diambil. Tunggu sebentar.');
       return;
     }
     setProses(true);
@@ -307,14 +295,14 @@ function DialogKeluar({ email, belum, tutup }: { email: string; belum: number; t
         </div>
         {belum > 0 ? (
           <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
-            Masih ada {belum} data yang belum terkirim. Data itu tetap tersimpan di perangkat ini dan dikirim setelah login lagi.
+            Masih ada {belum} data yang belum dikirim. Data itu tetap tersimpan di perangkat ini dan bisa dikirim setelah login lagi.
           </p>
         ) : (
           <label className="flex items-start gap-3 rounded-2xl bg-stone-50 p-3 text-sm">
             <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-brand-600" checked={hapus} onChange={(e) => setHapus(e.target.checked)} />
             <span>
               <span className="block font-medium">Hapus data jamaah & wajah dari perangkat ini</span>
-              <span className="block text-stone-500">Disarankan kalau perangkat dipakai bergantian. Semua sudah terkirim; data diunduh lagi lewat sinkron setelah login.</span>
+              <span className="block text-stone-500">Disarankan kalau perangkat dipakai bergantian. Semua sudah terkirim; data diambil lagi dari server setelah login.</span>
             </span>
           </label>
         )}
@@ -447,7 +435,7 @@ function KartuOffline({ kesiapan, online, menyiapkan, siapkan }: { kesiapan: Kes
               {menyiapkan ?? (online ? 'Siapkan offline' : 'Butuh internet untuk menyiapkan')}
             </button>
           )}
-          <p className="mt-3 text-xs text-stone-400">Siapkan sebelum berangkat ke lokasi. Absen offline tersimpan di perangkat; kirim lewat tombol Sinkron saat ada internet.</p>
+          <p className="mt-3 text-xs text-stone-400">Siapkan sebelum berangkat ke lokasi. Absen offline tersimpan di perangkat; kirim nanti saat ada internet.</p>
         </div>
       )}
     </section>
@@ -478,7 +466,7 @@ function Saklar({ nyala, ubah }: { nyala: boolean; ubah: (v: boolean) => void })
 
 function DaftarHadir({ tanggal }: { tanggal: string }) {
   const [semua, setSemua] = useState(false);
-  const baris = useLiveQuery(async () => {
+  const baris = useLiveQueryIngat(`baris ${tanggal}`, async () => {
     const absen = await db.absensi.where('tanggal').equals(tanggal).toArray();
     const jamaah = await db.jamaah.bulkGet(absen.map((a) => a.idJamaah));
     return absen.map((a, i) => ({ a, j: jamaah[i] })).sort((x, y) => y.a.jamMasuk.localeCompare(x.a.jamMasuk));
@@ -499,7 +487,7 @@ function DaftarHadir({ tanggal }: { tanggal: string }) {
               <span className="block truncate font-medium">{namaTampil(j)}</span>
               <span className="block text-xs text-stone-500">
                 {a.cara === 'wajah' ? 'Scan wajah' : 'Manual'}
-                {a.statusUpload === 0 && <span className="text-amber-600"> · belum terkirim</span>}
+                {a.statusUpload === 0 && <span className="text-amber-600"> · belum dikirim</span>}
               </span>
             </span>
             <span className="text-sm tabular-nums text-stone-500">{formatJam(a.jamMasuk)}</span>

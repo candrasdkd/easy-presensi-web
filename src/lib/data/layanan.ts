@@ -20,8 +20,10 @@ export type StatusLayanan = StatusSinkron & {
 let status: StatusLayanan = {
   online: typeof navigator === 'undefined' || !('onLine' in navigator) ? true : navigator.onLine,
   berjalan: false,
+  kirim: false,
   kabar: null,
   galat: null,
+  galatKirim: null,
   selesai: null,
   hasil: null,
 };
@@ -55,6 +57,8 @@ export function sinkronkan(kabar?: (s: string) => void): Promise<HasilSinkron> {
   if (wajibUpdate(infoTersimpan())) return tolakWajibUpdate();
   const ada = berjalan;
   if (ada && !berjalanKirim) {
+    // Tombol langsung terlihat bekerja, walau masih menunggu unduhan.
+    ubahStatus({ kirim: true });
     antre ??= ada
       .catch(() => {})
       .then(() => {
@@ -83,19 +87,24 @@ function mulai(kirim: boolean, kabar?: (s: string) => void): Promise<HasilSinkro
 async function jalankanSinkron(kirim: boolean, kabar?: (s: string) => void): Promise<HasilSinkron> {
   // Ditunda satu langkah supaya `berjalan` sudah terisi saat pendengar dikabari.
   await Promise.resolve();
-  ubahStatus({ berjalan: true, kabar: 'Menghubungi server…' });
+  ubahStatus({ berjalan: true, kirim, kabar: 'Menghubungi server…' });
   try {
+    // Tanpa token yang berlaku, supabase-js mengirim permintaan sebagai tamu
+    // dan server menjawab "0 baris", bukan galat: sinkron tampak berhasil
+    // padahal tidak ada yang terunduh.
+    const { data, error } = await supabase.auth.getSession();
+    if (!data.session) throw error ?? new Error('Belum login. Keluar lalu masuk lagi.');
     const h = await new MesinSinkron(db, new ServerSupabase(supabase), VERSI_MODEL).jalankan((k) => {
       kabar?.(k);
       ubahStatus({ kabar: k });
     }, kirim);
     await perbaruiVersi();
     berjalan = null;
-    ubahStatus({ berjalan: false, kabar: null, galat: null, hasil: h, selesai: Date.now() });
+    ubahStatus({ berjalan: false, kirim, kabar: null, galat: null, ...(kirim && { galatKirim: null }), hasil: h, selesai: Date.now() });
     return h;
   } catch (e) {
     berjalan = null;
-    ubahStatus({ berjalan: false, kabar: null, galat: e });
+    ubahStatus({ berjalan: false, kirim, kabar: null, galat: e, ...(kirim && { galatKirim: e }) });
     throw e;
   }
 }
@@ -117,6 +126,9 @@ export async function muatSampelLokal(): Promise<{ sampel: SampelWajah[]; jamaah
 export const pengaturan = {
   wajibKedip: () => localStorage.getItem('wajib-kedip') === '1',
   setWajibKedip: (v: boolean) => localStorage.setItem('wajib-kedip', v ? '1' : '0'),
+  /** Nada saat absen berhasil atau gagal; bawaan nyala. */
+  suara: () => localStorage.getItem('suara-absen') !== '0',
+  setSuara: (v: boolean) => localStorage.setItem('suara-absen', v ? '1' : '0'),
   /** Detik tanpa wajah sebelum kamera istirahat; 0 = tidak pernah. */
   batasIdle: () => Number(localStorage.getItem('batas-idle') ?? 30),
   setBatasIdle: (v: number) => localStorage.setItem('batas-idle', String(v)),

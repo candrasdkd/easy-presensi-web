@@ -3,11 +3,16 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { KeyRound, LoaderCircle, LockKeyhole } from 'lucide-react';
 import { db } from '../lib/data/db';
+import { akunTersimpan } from '../lib/akun';
 import { supabase } from '../lib/supabase';
 import { PANJANG_PIN, aturPin, periksaPin, terkunciSampai, type HasilPin } from '../lib/pin';
 import { Logo } from './ui';
 
-function KolomPin({ nilai, ubah, penuh, mati }: { nilai: string; ubah: (v: string) => void; penuh: (v: string) => void; mati?: boolean }) {
+/**
+ * Selama [proses], ketikan diabaikan tapi kolomnya tidak dimatikan: mematikannya
+ * menutup keyboard, dan setelah PIN salah kolomnya harus diketuk lagi.
+ */
+function KolomPin({ nilai, ubah, penuh, mati, proses }: { nilai: string; ubah: (v: string) => void; penuh: (v: string) => void; mati?: boolean; proses?: boolean }) {
   return (
     <input
       className="kolom text-center text-2xl tracking-[0.5em] tabular-nums"
@@ -19,8 +24,10 @@ function KolomPin({ nilai, ubah, penuh, mati }: { nilai: string; ubah: (v: strin
       aria-label="PIN admin"
       maxLength={PANJANG_PIN}
       disabled={mati}
+      aria-busy={proses}
       value={nilai}
       onChange={(e) => {
+        if (proses) return;
         const v = e.target.value.replace(/\D/g, '').slice(0, PANJANG_PIN);
         ubah(v);
         if (v.length === PANJANG_PIN) penuh(v);
@@ -62,7 +69,7 @@ function FormBuatPin({ selesai }: { selesai: () => void }) {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm font-medium text-stone-600">{pertama === null ? `PIN baru (${PANJANG_PIN} angka)` : 'Ketik PIN sekali lagi'}</p>
-      <KolomPin key={pertama === null ? 'pertama' : 'ulang'} nilai={nilai} ubah={setNilai} penuh={penuh} mati={proses} />
+      <KolomPin key={pertama === null ? 'pertama' : 'ulang'} nilai={nilai} ubah={setNilai} penuh={penuh} proses={proses} />
       {galat && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{galat}</p>}
     </div>
   );
@@ -148,8 +155,7 @@ function DialogPin({ judul, keterangan, selesai }: { judul: string; keterangan?:
     }
     setProses(true);
     setGalat(null);
-    const { data } = await supabase.auth.getSession();
-    const email = data.session?.user.email;
+    const email = akunTersimpan()?.email;
     const { error } = email ? await supabase.auth.signInWithPassword({ email, password: sandi }) : { error: new Error('Sesi login tidak ditemukan') };
     setProses(false);
     setSandi('');
@@ -177,7 +183,7 @@ function DialogPin({ judul, keterangan, selesai }: { judul: string; keterangan?:
 
         {mode === 'pin' && (
           <>
-            <KolomPin nilai={nilai} ubah={setNilai} penuh={periksa} mati={proses || terkunci} />
+            <KolomPin nilai={nilai} ubah={setNilai} penuh={periksa} mati={terkunci} proses={proses} />
             {terkunci && (
               <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
                 Terlalu banyak salah. Coba lagi dalam {Math.ceil(((sampai ?? 0) - Date.now()) / 1000)} detik.

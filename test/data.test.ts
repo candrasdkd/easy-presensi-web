@@ -55,7 +55,7 @@ describe('hapus data perangkat', () => {
   it('ditolak selama ada absen belum terkirim', async () => {
     const s = await bukaSesi(db, { waktu: new Date(2026, 11, 20, 19) });
     await absen(db, s, 'j1', { cara: 'manual' });
-    await expect(hapusDataPerangkat(db)).rejects.toThrow('belum terkirim');
+    await expect(hapusDataPerangkat(db)).rejects.toThrow('belum dikirim');
     expect(await db.absensi.count()).toBe(1);
   });
 
